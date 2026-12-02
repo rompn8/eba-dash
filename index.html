@@ -2296,9 +2296,13 @@ let myRec = blankRec(), playerName = '';
 try { myRec = cleanRec(JSON.parse(localStorage.getItem('ebadash.records') || 'null')); playerName = (localStorage.getItem('ebadash.name') || '').slice(0, 12); } catch (e) {}
 myRec.hats = Math.max(myRec.hats, hatTotal());
 const saveLocal = () => { try { localStorage.setItem('ebadash.records', JSON.stringify(myRec)); localStorage.setItem('ebadash.name', playerName); } catch (e) {} };
-// board.mode: 'local' (no shared store here), 'loading', 'shared'; canPost: this viewer may save to it
-const board = { mode: 'local', canPost: false, uid: null, docs: [], note: '' };
-let recDb = null, recWrite = Promise.resolve();
+// board.mode: 'local' (no shared store here), 'loading', 'shared'; canPost: this viewer may save to it.
+// Two shared stores: the claude.ai page's own one, and the online leaderboard (Firebase) that the website and the
+// installed game share. board.save(record) writes this player's record to whichever is connected.
+const board = { mode: 'local', canPost: false, uid: null, docs: [], note: '', save: null, reload: null };
+let recWrite = Promise.resolve();
+// the online leaderboard's public project details (safe to publish: its security rules decide what anyone may do)
+const FIREBASE = { apiKey: 'AIzaSyDW2gxTYV_fG7S6kCnEoXeEP3IZ478tu-U', projectId: 'eba-dash' };
 
 // merge two records, keeping the best of each
 function bestOf(a, b) {
@@ -2322,13 +2326,26 @@ const othersTopScore = () => board.docs.reduce((m, d) => d.id !== board.uid ? Ma
 // push this viewer's record to the shared board, one write at a time
 function pushRecord() {
   saveLocal();
-  if (board.mode !== 'shared' || !board.canPost || !recDb) return;
-  const body = { ...myRec, name: playerName || 'Operator', at: Date.now() };
-  recWrite = recWrite.then(() => recDb.doc('records/' + board.uid).set(body)).catch(e => {
+  if (board.mode !== 'shared' || !board.canPost || !board.save) return;
+  recWrite = recWrite.then(() => board.save({ ...myRec, name: playerName || 'Operator', at: Date.now() })).catch(e => {
     if (e && e.code === 'invalid_argument') { board.canPost = false; board.note = 'This view can read the leaderboard but not save to it, so your records are kept on this device.'; }
     else if (e && e.code === 'quota_exceeded') board.note = 'The leaderboard is full, so your records are kept on this device.';
+    else if (e && e.code === 'offline') board.note = "Your newest records couldn't be sent (no connection). They're kept on this device and sent next time.";
+    else if (e && e.code === 'rejected') board.note = 'The leaderboard turned down that record, so it is kept on this device.';
     refreshRecords();
   });
+}
+// a fresh list of everyone's records: fold this player's own saved record into theirs, and send anything newer
+function takeDocs(docs, settled) {
+  board.docs = docs; board.mode = 'shared';
+  const mine = board.docs.find(d => d.id === board.uid);
+  if (mine) {
+    if (!playerName && mine.name) playerName = mine.name;
+    const recKey = r => JSON.stringify([r.score, r.full, r.stages, r.hats]);
+    myRec = bestOf(myRec, mine); saveLocal();
+    if (board.canPost && (recKey(myRec) !== recKey(mine) || (playerName && playerName !== mine.name))) pushRecord();   // this device had something better
+  } else if (board.canPost && (myRec.score || myRec.full || myRec.hats || myRec.stages.some(Boolean)) && settled) pushRecord();   // bring device bests onto the board once
+  refreshRecords();
 }
 // each returns {frames|score, pb: beat your own best, wr: beat everyone on the shared board (only when you can post to it)}
 const onBoard = () => board.mode === 'shared' && board.canPost;
@@ -2354,7 +2371,7 @@ function recordScore(s) {
   board.mode = 'loading'; refreshRecords();
   const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
   if (!db) { board.mode = 'local'; refreshRecords(); return; }
-  recDb = db;
+  board.save = body => db.doc('records/' + board.uid).set(body);
   board.uid = user ? await user.id() : null;
   const canWrite = user ? await user.can('data.write') : null;
   board.canPost = !!board.uid && canWrite !== false;
@@ -2362,21 +2379,109 @@ function recordScore(s) {
   const timer = setTimeout(() => { if (board.mode === 'loading') { board.note = "The leaderboard can't be reached yet."; refreshRecords(); } }, 10000);
   db.collection('records').onSnapshot(snap => {
     if (!snap.metadata.fromCache) clearTimeout(timer);
-    board.docs = snap.docs.map(d => ({ id: d.id, ...cleanRec(d.data()) }));
-    board.mode = 'shared';
-    const mine = board.docs.find(d => d.id === board.uid);
-    if (mine) {
-      if (!playerName && mine.name) playerName = mine.name;
-      const recKey = r => JSON.stringify([r.score, r.full, r.stages, r.hats]);
-      myRec = bestOf(myRec, mine); saveLocal();
-      if (board.canPost && recKey(myRec) !== recKey(mine)) pushRecord();   // this device had something better
-    } else if (board.canPost && (myRec.score || myRec.full || myRec.hats || myRec.stages.some(Boolean)) && !snap.metadata.fromCache) pushRecord();   // bring device bests onto the board once
-    refreshRecords();
+    takeDocs(snap.docs.map(d => ({ id: d.id, ...cleanRec(d.data()) })), !snap.metadata.fromCache);
   }, err => {
     clearTimeout(timer); board.mode = 'local';
     board.note = 'The leaderboard is unavailable right now, so records are kept on this device.';
     refreshRecords();
   });
+})();
+
+// ---------- online leaderboard (Firebase, over its plain web API) for the website and the installed game ----------
+// Each player gets an anonymous sign-in, kept on their device, so they can only ever change their own record.
+const fb = { uid: null, refresh: null, token: null, until: 0 };
+const fbBase = () => 'https://firestore.googleapis.com/v1/projects/' + FIREBASE.projectId + '/databases/(default)/documents/records';
+async function fbCall(url, opts) {
+  let res;
+  try { res = await fetch(url, opts); } catch (e) { throw { code: 'offline' }; }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw { code: res.status === 403 || res.status === 400 ? 'rejected' : 'unavailable', status: res.status };
+  return data;
+}
+async function fbToken() {
+  if (fb.token && Date.now() < fb.until) return fb.token;
+  const key = encodeURIComponent(FIREBASE.apiKey);
+  let d = null;
+  if (fb.refresh) {
+    try {
+      d = await fbCall('https://securetoken.googleapis.com/v1/token?key=' + key, { method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(fb.refresh) });
+      d = { uid: d.user_id, token: d.id_token, refresh: d.refresh_token, ttl: d.expires_in };
+    } catch (e) { if (e.code === 'offline') throw e; d = null; }   // sign-in no longer valid: start a new one below
+  }
+  if (!d) {
+    const n = await fbCall('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=' + key, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: '{"returnSecureToken":true}' });
+    d = { uid: n.localId, token: n.idToken, refresh: n.refreshToken, ttl: n.expiresIn };
+  }
+  Object.assign(fb, { uid: d.uid, token: d.token, refresh: d.refresh, until: Date.now() + (Number(d.ttl) || 3600) * 1000 - 120000 });
+  try { localStorage.setItem('ebadash.online', JSON.stringify({ uid: fb.uid, refresh: fb.refresh })); } catch (e) {}
+  return fb.token;
+}
+// Firestore stores typed values: turn a record into them and back
+const fbInt = v => v ? { integerValue: String(v) } : { nullValue: null };
+function fbFields(r) {
+  return { fields: {
+    name: { stringValue: r.name }, score: { integerValue: String(r.score || 0) }, scoreDiff: { stringValue: r.scoreDiff },
+    full: fbInt(r.full), fullDiff: { stringValue: r.fullDiff },
+    stages: { arrayValue: { values: r.stages.map(fbInt) } },
+    stageDiff: { arrayValue: { values: r.stageDiff.map(s => ({ stringValue: s })) } },
+    hats: { integerValue: String(r.hats || 0) }, at: { integerValue: String(r.at) } } };
+}
+function fbPlain(v) {
+  if (!v || typeof v !== 'object') return null;
+  if ('stringValue' in v) return String(v.stringValue);
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return Number(v.doubleValue);
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(fbPlain);
+  return null;
+}
+async function fbLoad() {
+  const docs = [];
+  let page = '';
+  for (let i = 0; i < 10; i++) {   // up to 3000 players
+    const d = await fbCall(fbBase() + '?pageSize=300' + (page ? '&pageToken=' + encodeURIComponent(page) : ''));
+    for (const doc of d.documents || []) {
+      const plain = {};
+      for (const k in doc.fields || {}) plain[k] = fbPlain(doc.fields[k]);
+      docs.push({ id: String(doc.name).split('/').pop(), ...cleanRec(plain) });
+    }
+    if (!d.nextPageToken) break;
+    page = d.nextPageToken;
+  }
+  return docs;
+}
+(async () => {
+  if ((window.claude && typeof window.claude.use === 'function') || !FIREBASE.apiKey) return;
+  try { const s = JSON.parse(localStorage.getItem('ebadash.online') || 'null'); if (s && typeof s.refresh === 'string') { fb.uid = s.uid; fb.refresh = s.refresh; } } catch (e) {}
+  board.mode = 'loading'; refreshRecords();
+  board.save = async body => {
+    // leave out anything the leaderboard's rules (firestore.rules) would refuse, so one odd value can't sink the rest
+    const t = (v, min, max) => v && v >= min && v < max ? v : null;
+    body = { ...body, score: Math.min(body.score, 999999), full: t(body.full, 720, 864000), stages: body.stages.map(v => t(v, 180, 216000)) };
+    if (!body.full) body.fullDiff = '';
+    body.stageDiff = body.stageDiff.map((d, i) => body.stages[i] ? d : '');
+    const token = await fbToken();
+    await fbCall(fbBase() + '/' + encodeURIComponent(fb.uid), { method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(fbFields(body)) });
+  };
+  let busy = false;
+  board.reload = async () => {
+    if (busy) return; busy = true;
+    try {
+      if (!fb.uid) await fbToken();
+      board.uid = fb.uid; board.canPost = true;
+      const docs = await fbLoad();
+      if (board.note.startsWith('The online')) board.note = '';
+      takeDocs(docs, true);
+    } catch (e) {
+      if (board.mode !== 'shared') board.mode = 'local';
+      board.note = e && e.code === 'offline' ? "You're offline, so the online leaderboard can't be shown. Records are kept on this device for now."
+        : 'The online leaderboard is unavailable right now, so records are kept on this device for now.';
+      refreshRecords();
+    } finally { busy = false; }
+  };
+  board.reload();
 })();
 
 // Records screen: highest scores on the left, quickest times on the right
@@ -2396,6 +2501,7 @@ function showRecords() {
   });
   overlay.querySelector('#recBack').addEventListener('pointerup', () => { inp.dispatchEvent(new Event('change')); showTitle(); });
   refreshRecords();
+  if (board.reload) board.reload();   // the online leaderboard: fetch the newest
 }
 function refreshRecords() {
   if (state !== 'records') return;
@@ -2433,7 +2539,7 @@ function refreshRecords() {
   }
   box.append(table('HIGHEST SCORE', scores, ''), table('QUICKEST TIMES', times, ''));
   const note = overlay.querySelector('#recNote');
-  note.textContent = board.note || (board.mode === 'shared' ? 'Shared leaderboard for everyone who plays this link. E N H X = difficulty.'
+  note.textContent = board.note || (board.mode === 'shared' ? (board.reload ? 'Online leaderboard for everyone who plays EBA Dash.' : 'Shared leaderboard for everyone who plays this link.') + ' E N H X = difficulty.'
     : board.mode === 'loading' ? 'Loading the leaderboard...' : 'Records are kept on this device. E N H X = difficulty.');
 }
 function setPaused(v) {

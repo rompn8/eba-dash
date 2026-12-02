@@ -1,5 +1,5 @@
 // Offline cache for EBA Dash. Bump VERSION whenever the game files change.
-const VERSION = 'eba-dash-2026.12.3.0456';
+const VERSION = 'eba-dash-2026.12.3.0520';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
