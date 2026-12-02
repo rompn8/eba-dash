@@ -1,0 +1,2533 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#003057">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="EBA Dash">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>EBA Dash</title>
+<style>
+  :root { --navy:#003057; --deep:#092745; --sky:#00a7e1; --teal:#006593; --grey:#8c827a; --pale:#d1ecf1; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+  html, body { margin:0; height:100%; background:var(--deep); overflow:hidden; touch-action:none; overscroll-behavior:none;
+    font-family:ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace; color:#fff; }
+  #game { position:fixed; left:0; top:0; display:block; image-rendering:pixelated; image-rendering:crisp-edges; }
+
+  #hud { position:fixed; left:0; right:0; top:0; display:flex; justify-content:space-around; align-items:flex-start;
+    padding:max(6px, env(safe-area-inset-top)) max(56px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+    font-weight:800; font-size:clamp(10px, 2.3vw, 17px); letter-spacing:.08em; text-shadow:2px 2px 0 var(--deep); pointer-events:none; }
+  #hud div { display:flex; flex-direction:column; align-items:center; line-height:1.15; }
+  #hud b { color:var(--pale); font-weight:800; }
+  #sys { position:fixed; top:max(6px, env(safe-area-inset-top)); right:max(8px, env(safe-area-inset-right)); display:flex; gap:6px; }
+  #sys button { width:34px; height:34px; border-radius:8px; border:2px solid rgba(255,255,255,.55); background:rgba(0,48,87,.55);
+    color:#fff; font:700 15px/1 system-ui,sans-serif; padding:0; }
+  #sys #bMenu { width:auto; padding:0 10px; font:800 13px/1 ui-monospace,Menlo,Consolas,monospace; letter-spacing:.06em;
+    border-color:#ffc72c; color:#ffc72c; }
+  #sys button[hidden] { display:none; }
+  body.ingame #hud { padding-right:max(158px, env(safe-area-inset-right)); }
+  .quit button { min-width:9em; }
+
+  /* touch controls: see-through, sized by --cs (S/M/L), D-pad on either side, JUMP/RUN order can swap */
+  #controls { position:fixed; inset:0; pointer-events:none; display:none; --cs:1; }
+  body.touch #controls.on, body.ctlprev #controls { display:block; }
+  body.ctlprev #controls { z-index:5; }
+  #dpad { position:absolute; left:max(18px, env(safe-area-inset-left)); bottom:max(16px, env(safe-area-inset-bottom));
+    width:calc(176px * var(--cs)); height:calc(84px * var(--cs)); display:flex; gap:calc(8px * var(--cs)); }
+  .arrow, .btn { border:3px solid rgba(255,255,255,.42); background:rgba(0,48,87,.24); color:rgba(255,255,255,.85); display:flex;
+    align-items:center; justify-content:center; font-weight:800; transition:background .05s; }
+  .arrow { flex:1; border-radius:calc(18px * var(--cs)); font-size:calc(30px * var(--cs)); }
+  #btns { position:absolute; right:max(18px, env(safe-area-inset-right)); bottom:max(16px, env(safe-area-inset-bottom));
+    display:flex; gap:calc(14px * var(--cs)); align-items:flex-end; }
+  .btn { width:calc(78px * var(--cs)); height:calc(78px * var(--cs)); border-radius:50%; font-size:calc(14px * var(--cs)); letter-spacing:.06em; }
+  #bRun { width:calc(66px * var(--cs)); height:calc(66px * var(--cs)); margin-bottom:calc(30px * var(--cs)); }
+  .pressed { background:rgba(0,167,225,.6) !important; border-color:#fff !important; }
+  /* Down button: always there while playing, so it doesn't give away where the secret pipes are */
+  #aD { position:absolute; left:calc(max(18px, env(safe-area-inset-left)) + 58px * var(--cs));
+    bottom:calc(max(16px, env(safe-area-inset-bottom)) + 94px * var(--cs)); width:calc(60px * var(--cs)); height:calc(46px * var(--cs)); font-size:calc(22px * var(--cs)); }
+  #controls.padR #dpad { left:auto; right:max(18px, env(safe-area-inset-right)); }
+  #controls.padR #aD { left:auto; right:calc(max(18px, env(safe-area-inset-right)) + 58px * var(--cs)); }
+  #controls.padR #btns { right:auto; left:max(18px, env(safe-area-inset-left)); }
+  #controls.swap #btns { flex-direction:row-reverse; }
+  .menu { display:flex; flex-direction:column; gap:7px; margin-top:.6em; align-items:stretch; }
+  .menu button { font:800 clamp(12px, min(2.2vw, 4vh), 17px)/1 ui-monospace,Menlo,Consolas,monospace; color:#fff; letter-spacing:.06em;
+    background:rgba(0,101,147,.35); border:2px solid #5d7b92; border-radius:999px; padding:8px 22px; min-width:13em; }
+  .menu button.on { background:var(--sky); border-color:#fff; color:var(--deep); }
+  .screen.ctl { background:rgba(9,39,69,.55); }
+  .ctl .diff span { display:inline; min-width:6.5em; text-align:right; }
+  .diff button:disabled { opacity:.45; }
+  .stages button small.hats { color:#ffc72c; letter-spacing:.2em; font-size:.7em; }
+
+  .screen { position:fixed; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; text-align:center;
+    background:radial-gradient(ellipse at center, rgba(0,48,87,.80), rgba(9,39,69,.94)); padding:12px 20px; }
+  .screen.show { display:flex; }
+  .screen.intro { background:rgba(9,39,69,.72); }
+  .screen h1 { margin:0; font-size:clamp(56px, min(15vw, 28vh), 144px); line-height:1; letter-spacing:.08em; color:#fff;
+    text-shadow:5px 5px 0 var(--sky), 10px 10px 0 var(--deep); }
+  .diff { display:flex; gap:8px; margin-top:.7em; justify-content:center; align-items:center; }
+  .diff span { color:var(--pale); font-weight:800; font-size:clamp(11px, min(2vw, 3.6vh), 15px); letter-spacing:.08em; margin-right:4px; }
+  .diff button { font:800 clamp(12px, min(2.2vw, 4vh), 17px)/1 ui-monospace,Menlo,Consolas,monospace; color:#fff; letter-spacing:.06em;
+    background:rgba(0,101,147,.35); border:2px solid #5d7b92; border-radius:999px; padding:7px 14px; }
+  .diff button.on { background:var(--sky); border-color:#fff; color:var(--deep); }
+  @media (max-height:440px) { .screen .hint { display:none; } .screen h1 { font-size:clamp(40px, min(13vw, 20vh), 144px); } .diff { margin-top:.45em; } .stages { margin-top:.6em; } .tap { margin-top:.5em !important; } }
+  .diff { flex-wrap:wrap; }
+  .diff button.recbtn { margin-left:10px; border-color:#ffc72c; color:#ffc72c; }
+  @media (max-width:720px) { .diff span { display:none; } }
+  .rec-h { font-size:clamp(20px, min(5vw, 9vh), 40px) !important; }
+  .rec-cols { display:flex; gap:clamp(14px, 4vw, 40px); margin-top:.4em; text-align:left; align-items:flex-start;
+    font:700 clamp(11px, min(2vw, 3.7vh), 15px)/1.32 ui-monospace,Menlo,Consolas,monospace; }
+  .rec-col h3 { margin:0 0 .25em; font-size:1.05em; letter-spacing:.08em; color:#ffc72c; }
+  .rec-row { display:grid; grid-template-columns:3.2em 10em 6.2em 1.2em; gap:.4em; }
+  .rec-row .rk { color:var(--pale); } .rec-row .vl { text-align:right; } .rec-row .df { color:#b9c9d6; font-size:.85em; }
+  .rec-row.rec-sub { margin-top:.2em; color:var(--sky); } .rec-row.rec-me .nm, .rec-row.rec-me .vl { color:#ffc72c; }
+  .rec-empty { margin:0; color:#b9c9d6; }
+  .rec-new { color:#ffc72c; } .rec-pb { color:var(--light); }
+  .rec-foot { display:flex; gap:12px; align-items:center; margin-top:.7em; font-weight:800; font-size:clamp(12px, min(2.2vw, 4vh), 16px); }
+  .rec-foot input { font:700 1em ui-monospace,Menlo,Consolas,monospace; width:10em; margin-left:6px; padding:5px 8px; border-radius:8px;
+    border:2px solid var(--sky); background:rgba(9,39,69,.8); color:#fff; }
+  .rec-foot button { font:800 1em ui-monospace,Menlo,Consolas,monospace; color:var(--deep); background:var(--sky); border:2px solid #fff; border-radius:999px; padding:6px 16px; }
+  .screen h2 { margin:0; font-size:clamp(24px, min(6vw, 12vh), 52px); letter-spacing:.08em; text-shadow:3px 3px 0 var(--sky); }
+  .screen p { margin:.45em 0 0; }
+  .sub { color:var(--pale); font-size:clamp(12px, min(2.4vw, 4.4vh), 18px); }
+  .tap { margin-top:.9em !important; font-weight:800; font-size:clamp(15px, min(3.2vw, 6vh), 26px); color:var(--sky); animation:blink 1.1s steps(2) infinite; }
+  .hint { color:#b9c9d6; font-size:clamp(10px, min(1.9vw, 3.4vh), 14px); max-width:680px; }
+  .stages { display:flex; gap:10px; margin-top:.9em; flex-wrap:wrap; justify-content:center; }
+  .stages button { font:800 clamp(13px, min(2.4vw, 4.4vh), 18px)/1.1 ui-monospace,Menlo,Consolas,monospace; color:#fff; letter-spacing:.06em;
+    background:rgba(0,101,147,.55); border:2px solid var(--sky); border-radius:10px; padding:8px 12px; display:flex; flex-direction:column; gap:3px; min-width:96px; }
+  .stages button small { font-size:.62em; color:var(--pale); font-weight:700; letter-spacing:.02em; }
+  .stages button:disabled { opacity:.35; border-color:#5d7b92; }
+  @keyframes blink { 50% { opacity:.25; } }
+  #bubble { position:fixed; display:none; width:max-content; max-width:min(290px, 44vw); transform:translate(-50%, -100%); pointer-events:none;
+    background:#fff; color:var(--deep); border:3px solid var(--deep); border-radius:12px; padding:7px 11px 8px;
+    font:700 clamp(12px, min(2.1vw, 4.2vh), 16px)/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; box-shadow:3px 3px 0 rgba(9,39,69,.35); }
+  #bubble b { display:block; font-size:.72em; letter-spacing:.08em; text-transform:uppercase; color:var(--teal); }
+  #bubble::after { content:""; position:absolute; left:50%; bottom:-12px; margin-left:-9px; border:9px solid transparent; border-top-color:var(--deep); border-bottom:0; }
+
+  #rotate { position:fixed; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+    background:var(--deep); text-align:center; font-size:18px; font-weight:700; z-index:10; padding:24px; }
+  #rotate .phone { width:46px; height:80px; border:4px solid var(--sky); border-radius:10px; animation:turn 1.8s ease-in-out infinite; }
+  @keyframes turn { 0%,25% { transform:rotate(0); } 60%,100% { transform:rotate(-90deg); } }
+  @media (orientation:portrait) { #rotate { display:flex; } }
+  @media (prefers-reduced-motion:reduce) { .tap, #rotate .phone { animation:none; } }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div><b>SCORE</b><span id="hScore">000000</span></div>
+  <div><b>FUEL</b><span id="hCoins">x00</span></div>
+  <div><b>STAGE</b><span id="hStage">1-1</span></div>
+  <div><b>TIME</b><span id="hTime">300</span></div>
+  <div><b>LIVES</b><span id="hLives">100</span></div>
+</div>
+<div id="sys"><button id="bMute" aria-label="Sound">♪</button><button id="bPause" aria-label="Pause">II</button><button id="bMenu" aria-label="Main menu" hidden>⌂ MENU</button></div>
+
+<div id="controls">
+  <div id="dpad"><div class="arrow" id="aL">◀</div><div class="arrow" id="aR">▶</div></div>
+  <div class="arrow" id="aD">▼</div>
+  <div id="btns"><div class="btn" id="bRun">RUN</div><div class="btn" id="bJump">JUMP</div></div>
+</div>
+
+<div id="bubble"><b></b><span></span></div>
+<div id="overlay" class="screen show"></div>
+<div id="rotate"><div class="phone"></div>Turn your phone sideways to play</div>
+
+<script>
+'use strict';
+// ---------- palette (Viva Energy colours + tints) ----------
+const C = {
+  navy:'#003057', deep:'#092745', sky:'#00a7e1', teal:'#006593', grey:'#8c827a', pale:'#d1ecf1',
+  white:'#ffffff', light:'#7fd6f2', lgrey:'#b8b0a8', dgrey:'#5e5650', mid:'#0d3d66'
+};
+const TS = 16, ROWS = 15, H = ROWS * TS, GY = 13 * TS;
+const cv = document.getElementById('game');
+const ctx = cv.getContext('2d');
+let W = 400;
+
+function resize() {
+  const a = innerWidth / innerHeight;
+  W = Math.max(256, Math.min(560, Math.round(H * a)));
+  cv.width = W; cv.height = H;
+  cv.style.width = innerWidth + 'px'; cv.style.height = innerHeight + 'px';
+  ctx.imageSmoothingEnabled = false;
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- sprite helpers ----------
+const PAL = { k:C.deep, b:C.sky, l:C.light, w:'#fff', n:C.navy, g:C.grey, G:C.lgrey, d:C.dgrey, t:C.teal, p:C.pale,
+  Y:'#ffc72c', o:'#d9a400', h:'#fff3c4', r:'#e6eaec', s:'#e3b58f',
+  O:'#ff8c3a', B:'#a8481a', e:'#7a3010' };   // light orange vest, darker ginger beard and its shade (Danny)
+function canvasOf(w, h, fn) { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); fn(x); return c; }
+function sprite(rows, flip) {
+  const h = rows.length, w = rows[0].length;
+  return canvasOf(w, h, x => {
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const ch = rows[j][flip ? w - 1 - i : i];
+      if (ch !== '.' && PAL[ch]) { x.fillStyle = PAL[ch]; x.fillRect(i, j, 1, 1); }
+    }
+  });
+}
+const mirror = a => a.map(r => r + [...r].reverse().join(''));
+const pair = rows => [sprite(rows, false), sprite(rows, true)];
+
+// Hero: a site operator in a hi-vis yellow shirt, navy work pants and a white hard hat (original design)
+const HEAD = ['....kkkk....', '...kwwwwk...', '..kkkkkkkkk.', '...ksssksk..', '...kssssk...'];
+// thin 1-pixel arms in yellow sleeves hang either side of a slimmer torso
+const SUIT_S = [
+  '.kYYYYYYYYk.', 'kYkYrrrrYkYk', 'kYkYYYYYYkYk', 'kskYYYYYYksk', '.kknnnnnnkk.', '..knnnnnnk..', '..knnkknnk..',
+];
+const SUIT_B = [
+  '...kYYYYk...', '..kYYYYYYk..', '.kYYYYYYYYk.', 'kYkYrrrrYkYk', 'kYkYYYYYYkYk', 'kYkYYYYYYkYk', 'kYkYrrrrYkYk',
+  'kYkYYYYYYkYk', 'ksknnnnnnksk', '.kknnnnnnkk.', '..kGGGGGGk..', '..knnnnnnk..', '..krnnnnrk..', '..knnnnnnk..', '..knnkknnk..',
+];
+const LEGS = {
+  stand: ['...knkknk...', '...kn..nk...', '..kggk.kggk.', '..kkkk.kkkk.'],
+  walk1: ['..knk..knk..', '.knk....knk.', 'kggk....kggk', 'kkkk....kkkk'],
+  walk2: ['...knkknk...', '....knnk....', '...kggggk...', '...kkkkkk...'],
+  jump:  ['..knk...knk.', '.knk.....knk', 'kggk....kggk', 'kkkk....kkkk'],
+};
+// build a full set of hero frames (small and big, every leg pose, both directions) with an optional colour swap
+const swapRows = (rows, m) => m ? rows.map(s => s.replace(/./g, ch => m[ch] || ch)) : rows;
+function heroSet(head, suitS, suitB, legMap, m) {
+  const set = { small: {}, big: {} };
+  for (const k in LEGS) {
+    const legs = swapRows(LEGS[k], legMap);
+    set.small[k] = pair(swapRows([...head, ...suitS, ...legs], m));
+    set.big[k] = pair(swapRows([...head, ...suitB, ...legs], m));
+  }
+  return set;
+}
+const HERO = heroSet(HEAD, SUIT_S, SUIT_B);
+// Special Star power: the operator flashes through these colour swaps (shirt, pants, tape, hat, boots)
+const STAR_SWAPS = [{ Y: 'w', n: 'b', r: 'Y', w: 'Y', g: 'b' }, { Y: 'b', n: 'Y', r: 'w', w: 'O', g: 'Y' }, { Y: 'O', n: 'k', r: 'Y', w: 'b', g: 'O' }];
+const HERO_STAR = STAR_SWAPS.map(m => heroSet(HEAD, SUIT_S, SUIT_B, null, m));
+// Danny as a playable hero (unlocked by finishing 1-4 on Hard): navy cap, ginger beard, orange vest with silver tape,
+// navy sleeves and teal work pants
+const DHEAD = ['....kkkk....', '...knnnnk...', '...knnnnnkk.', '...kBssksk..', '...kBBBBBk..'];
+const DSUIT_S = ['.kOBBBBBBOk.', 'knkOGGGGOknk', 'knkOOOOOOknk', 'kskOOOOOOksk', '.kkttttttkk.', '..kttttttk..', '..kttkkttk..'];
+const DSUIT_B = [
+  '...kBBBBk...', '..kOBBBBOk..', '.kOOBeeBOOk.', 'knkOGGGGOknk', 'knkOOOOOOknk', 'knkOOOOOOknk', 'knkOGGGGOknk',
+  'knkOOOOOOknk', 'kskttttttksk', '.kkttttttkk.', '..kGGGGGGk..', '..kttttttk..', '..kGttttGk..', '..kttttttk..', '..kttkkttk..',
+];
+const DLEGS = { n: 't' };
+const DHERO = heroSet(DHEAD, DSUIT_S, DSUIT_B, DLEGS);
+const DHERO_STAR = [{ O: 'w', t: 'b', G: 'Y', n: 'Y', g: 'b' }, { O: 'b', t: 'Y', G: 'w', n: 'O', g: 'Y' }, { O: 'Y', t: 'k', G: 'O', n: 'b', g: 'O' }]
+  .map(m => heroSet(DHEAD, DSUIT_S, DSUIT_B, DLEGS, m));
+// Gold hard hat: three hidden in every stage (original design)
+const HAT = sprite([
+  '.....kkkk.....', '...kkYhYYkk...', '..kYYYhYYYYk..', '.kYYYYhYYYYok.', '.kYYYYhYYYYok.', 'kkkkkkkkkkkkkk', 'kYYYYYYYYYYYok', '.kkkkkkkkkkkk.',
+]);
+// Special Star: a gold five-point safety star with a navy centre stud (original design, no face)
+const STAR_ROWS = ['.....kk.....', '....kYYk....', '....kYYk....', 'kkkkYhYYkkkk', 'kYYhhYYYYYok', '.kYYYnnYYok.',
+  '..kYYnnYok..', '..kYYYYYok..', '.kYYYkkYYok.', '.kYYk..kYok.', 'kYkk....kkok', 'kk........kk'];
+const STAR = [{}, { Y: 'w', h: 'Y', o: 'p' }, { Y: 'O', h: 'Y', o: 'B' }, { Y: 'b', h: 'w', o: 't' }]
+  .map(m => sprite(STAR_ROWS.map(s => s.replace(/./g, ch => m[ch] || ch))));
+
+// Enemy: grumpy smog puff (original design)
+const SMOG_TOP = [
+  '....kkkk', '..kkgggg', '.kggGggg', '.kgGGGgg', 'kggGgggg', 'kgkkkggg',
+  'kggwkggg', 'kggwwggg', 'kgggggkk', 'kggggggg', '.kgggggg', '..kkkkkk',
+];
+const SMOG = [
+  sprite(mirror([...SMOG_TOP, '..knnk..', '..kkkk..'])),
+  sprite(mirror([...SMOG_TOP, '...knnk.', '...kkkk.'])),
+];
+const SMOG_FLAT = sprite(mirror(['..kkkkkk', '.kgggggg', 'kgkkkggg', 'kggwkggg', 'kggggggg', '.kkkkkkk']));
+// Boss: Big Smog, a sooty giant smog puff (drawn 3x) wearing two little smokestacks
+const BOSS_ROWS = [mirror([...SMOG_TOP, '..knnk..', '..kkkk..']), mirror([...SMOG_TOP, '...knnk.', '...kkkk.'])];
+const BOSS = BOSS_ROWS.map(r => sprite(r.map(s => s.replace(/g/g, 'd').replace(/G/g, 'g'))));
+const BOSS_FLASH = sprite(BOSS_ROWS[0].map(s => s.replace(/[^.]/g, 'w')));
+
+// Site worker in a hi-vis yellow and navy uniform with reflective tape (faces left by default)
+const WORKER = pair([
+  '.....kkkk.....', '....kwwwwk....', '...kwwwwwwk...', '..kkkkkkkkkk..', '...kssssssk...', '...kskssssk...',
+  '...kssssssk...', '....kssssk....', '...kkYYYYkk...', '..kYYYYYYYYk..', '.kYYYYYYYYYYk.', '.kYrrrrrrrrYk.',
+  '.kYYYYYYYYYYk.', '.ksYnnnnnnYsk.', '..knnnnnnnnk..', '..knnnnnnnnk..', '..knnnkknnnk..', '..knnk..knnk..',
+  '..knnk..knnk..', '..krrk..krrk..', '..knnk..knnk..', '..knnk..knnk..', '.kkkkk..kkkkk.', '.kkkkk..kkkkk.',
+]);
+
+// Danny: navy cap, big ginger beard and handlebar moustache, orange hi-vis vest with silver tape
+// over a navy shirt, teal work pants (faces left by default)
+const DANNY = pair([
+  '.....kkkk.....', '....knnnnk....', '..kkknnnnk....', '...kssssssk...', '...kskssssk...',
+  '..kBssssssBk..', '.kBBBBBBBBBBk.', '..kBBBBBBBBk..', '..kOBBBBBBOk..', '.knOOBBBBOOnk.',
+  '.knOOeBBeOOnk.', '.knGGOeeOGGnk.', '.knOOOOOOOOnk.', '.knOOOOOOOOnk.', '.ksGGOOOOGGsk.',
+  '..kttttttttk..', '..ktttkktttk..', '..kttk..kttk..', '..kttk..kttk..', '..kttk..kttk..',
+  '..kttk..kttk..', '..kttk..kttk..', '.kkkkk..kkkkk.', '.kkkkk..kkkkk.',
+]);
+
+// Power-up: a big yellow fuel drip
+const BATTERY = sprite([
+  '.....kk.....', '....kYYk....', '....kYYk....', '...kYhYYk...', '...kYhYYk...', '..kYhYYYYk..', '..kYhYYYYk..',
+  '.kYhYYYYYok.', '.kYYYYYYYok.', '.kYYYYYYYok.', '.kYYYYYYook.', '..kYYYYook..', '...kooook...', '....kkkk....',
+]);
+// Collectible: a blue fuel drip
+const SPARK = sprite([
+  '....kk....', '...kbbk...', '...kbbk...', '..kbllbk..', '..kblbbk..', '.kblbbbbk.',
+  '.kblbbbbk.', '.kbbbbbbk.', '.kbbbbbtk.', '.kbbbbttk.', '..kbbttk..', '...kkkk...',
+]);
+// Black fuel drip that pops out of a smashed blue box (same shape, black with a grey shine)
+PAL.x = '#16181b'; PAL.z = '#8a9099'; PAL.q = '#000000';
+const SPARK_BLACK = sprite([
+  '....kk....', '...kxxk...', '...kxxk...', '..kxzzxk..', '..kxzxxk..', '.kxzxxxxk.',
+  '.kxzxxxxk.', '.kxxxxxxk.', '.kxxxxxqk.', '.kxxxxqqk.', '..kxxqqk..', '...kkkk...',
+]);
+
+// ---------- tiles ----------
+function R(x, c, a, b, w, h) { x.fillStyle = c; x.fillRect(a, b, w, h); }
+// fuel drip icon on the blue blocks
+const BOLT = ['..ww..', '..ww..', '.wwww.', '.wwww.', 'wwwwww', 'wwwwww', 'wwwwww', '.wwww.'];
+function cellBlock(fill, hi, lo, boltCol) {
+  return canvasOf(16, 16, x => {
+    R(x, C.deep, 0, 0, 16, 16); R(x, fill, 1, 1, 14, 14);
+    R(x, hi, 1, 1, 14, 1); R(x, hi, 1, 1, 1, 14); R(x, lo, 1, 14, 14, 1); R(x, lo, 14, 1, 1, 14);
+    for (const [a, b] of [[2, 2], [13, 2], [2, 13], [13, 13]]) R(x, C.navy, a, b, 1, 1);
+    if (boltCol) BOLT.forEach((r, j) => [...r].forEach((ch, i) => { if (ch === 'w') R(x, boltCol, 5 + i, 4 + j, 1, 1); }));
+    if (boltCol) { R(x, fill, 6, 9, 1, 2); R(x, fill, 7, 11, 1, 1); }   // little shine on the drip
+  });
+}
+const TILE = {
+  G: canvasOf(16, 16, x => {
+    R(x, C.navy, 0, 0, 16, 16); R(x, C.sky, 0, 0, 16, 3); R(x, C.light, 0, 0, 16, 1); R(x, C.teal, 0, 3, 16, 1);
+    R(x, C.deep, 0, 10, 16, 1); R(x, C.deep, 5, 4, 1, 6); R(x, C.deep, 12, 11, 1, 5);
+    R(x, C.mid, 1, 6, 3, 2); R(x, C.mid, 8, 12, 3, 2); R(x, C.mid, 13, 5, 2, 2);
+  }),
+  g: canvasOf(16, 16, x => {
+    R(x, C.navy, 0, 0, 16, 16); R(x, C.deep, 0, 0, 16, 1); R(x, C.deep, 0, 8, 16, 1);
+    R(x, C.deep, 5, 0, 1, 8); R(x, C.deep, 12, 8, 1, 8); R(x, C.mid, 1, 3, 3, 2); R(x, C.mid, 8, 11, 3, 2);
+  }),
+  // jetty deck and pylons (harbour stage)
+  deck: canvasOf(16, 16, x => {
+    R(x, C.deep, 0, 0, 16, 6); R(x, C.grey, 0, 1, 16, 3); R(x, C.lgrey, 0, 1, 16, 1); R(x, C.dgrey, 7, 1, 1, 3); R(x, C.dgrey, 15, 1, 1, 3);
+    R(x, C.navy, 0, 6, 16, 2); R(x, C.sky, 0, 6, 16, 1);
+    for (const p of [2, 10]) { R(x, C.deep, p, 8, 4, 8); R(x, C.dgrey, p + 1, 8, 2, 8); }
+  }),
+  pylon: canvasOf(16, 16, x => {
+    for (const p of [2, 10]) { R(x, C.deep, p, 0, 4, 16); R(x, C.dgrey, p + 1, 0, 2, 16); }
+    for (let i = 0; i < 8; i++) R(x, C.deep, 5 + i, 3 + i, 1, 1);
+  }),
+  B: canvasOf(16, 16, x => {
+    R(x, C.dgrey, 0, 0, 16, 16);
+    for (const [a, b, w, h] of [[0, 0, 7, 7], [8, 0, 8, 7], [0, 8, 3, 7], [4, 8, 8, 7], [13, 8, 3, 7]]) {
+      R(x, C.grey, a, b, w, h); R(x, C.lgrey, a, b, w, 1);
+    }
+  }),
+  Q: [cellBlock(C.sky, C.light, C.teal, '#ffffff'), cellBlock(C.sky, C.light, C.teal, C.pale), cellBlock(C.sky, C.light, C.teal, C.light)],
+  U: cellBlock('#5d7b92', '#7f9ab0', '#3e5a71', null),
+  S: canvasOf(16, 16, x => {
+    R(x, C.deep, 0, 0, 16, 16); R(x, C.grey, 1, 1, 14, 14); R(x, C.lgrey, 1, 1, 14, 2); R(x, C.lgrey, 1, 1, 2, 14);
+    R(x, C.dgrey, 1, 13, 14, 2); R(x, C.dgrey, 13, 1, 2, 14); R(x, C.dgrey, 5, 5, 6, 6); R(x, C.grey, 6, 6, 5, 5);
+  }),
+};
+// Colours for the final scene (navy, amber and lots of white)
+const AWU = { navy:'#1c2b5a', amber:'#f6a71c', mist:'#eef1f7', line:'#d3d9e6', glass:'#cfe0f0' };
+TILE.Gawu = canvasOf(16, 16, x => {
+  R(x, '#ffffff', 0, 0, 16, 16); R(x, AWU.navy, 0, 0, 16, 2); R(x, AWU.amber, 0, 2, 16, 2);
+  R(x, AWU.mist, 0, 4, 16, 12); R(x, AWU.line, 0, 10, 16, 1); R(x, AWU.line, 7, 4, 1, 6); R(x, AWU.line, 13, 11, 1, 5);
+});
+TILE.gawu = canvasOf(16, 16, x => { R(x, AWU.mist, 0, 0, 16, 16); R(x, AWU.line, 0, 7, 16, 1); R(x, AWU.line, 4, 0, 1, 7); R(x, AWU.line, 11, 8, 1, 8); });
+
+// Admin building (stage 1-2, second half): carpet floor, concrete slab and bookcases in place of silos
+TILE.Gadm = canvasOf(16, 16, x => {
+  R(x, '#4f6680', 0, 0, 16, 16); R(x, C.lgrey, 0, 0, 16, 2); R(x, C.dgrey, 0, 2, 16, 1);
+  for (const [a, b] of [[2, 5], [9, 7], [5, 10], [13, 12], [1, 13], [11, 4]]) R(x, '#435a73', a, b, 2, 1);
+  R(x, C.deep, 0, 15, 16, 1);
+});
+TILE.gadm = canvasOf(16, 16, x => { R(x, '#6e6a66', 0, 0, 16, 16); R(x, '#5e5650', 0, 7, 16, 1); R(x, '#5e5650', 6, 0, 1, 7); R(x, '#5e5650', 12, 8, 1, 8); R(x, '#807b76', 2, 3, 2, 1); });
+const BOOKS = [C.navy, C.sky, '#c8501e', '#ffc72c', C.teal, '#e6eaec', '#7a9bb3', '#9c4a1f'];
+function bookcase(left, top, v) {
+  return canvasOf(16, 16, x => {
+    R(x, '#3b2c20', 0, 0, 16, 16);
+    R(x, '#8a6a4a', 0, 13, 16, 3); R(x, '#a58560', 0, 13, 16, 1);
+    if (left) R(x, '#8a6a4a', 0, 0, 2, 16); else R(x, '#8a6a4a', 14, 0, 2, 16);
+    if (top) { R(x, '#8a6a4a', 0, 0, 16, 3); R(x, '#a58560', 0, 0, 16, 1); }
+    let bx = left ? 3 : 1; const bot = 13, k0 = (left ? 1 : 4) + v * 3 + (top ? 2 : 0);
+    for (let k = 0; bx < (left ? 15 : 13); k++) {
+      const w = 2 + ((k + k0) % 2), h = 6 + ((k * 5 + k0) % 5);
+      if ((k + k0) % 7 === 5) { R(x, BOOKS[(k + k0) % BOOKS.length], bx, bot - 3, 5, 3); bx += 6; continue; }   // a lying stack
+      R(x, BOOKS[(k * 3 + k0) % BOOKS.length], bx, bot - h, w, h); R(x, 'rgba(255,255,255,0.25)', bx, bot - h + 1, 1, h - 2);
+      bx += w + (k % 3 === 2 ? 1 : 0);
+    }
+  });
+}
+const SHELF = { T: [bookcase(true, true, 0), bookcase(true, true, 1)], Y: [bookcase(false, true, 0), bookcase(false, true, 1)],
+                t: [bookcase(true, false, 0), bookcase(true, false, 1)], y: [bookcase(false, false, 0), bookcase(false, false, 1)] };
+
+// Fuel silo: domed top, ringed body, ladder on the right
+function tankBody(x, left) {
+  if (left) { R(x, C.deep, 2, 0, 1, 16); R(x, C.teal, 3, 0, 13, 16); R(x, C.sky, 5, 0, 2, 16); R(x, C.light, 6, 0, 1, 16); R(x, C.navy, 3, 11, 13, 2); }
+  else {
+    R(x, C.teal, 0, 0, 13, 16); R(x, C.navy, 8, 0, 5, 16); R(x, C.deep, 13, 0, 1, 16); R(x, C.deep, 0, 11, 13, 2);
+    R(x, C.lgrey, 3, 0, 1, 16); R(x, C.lgrey, 6, 0, 1, 16); for (let y = 1; y < 16; y += 4) R(x, C.lgrey, 3, y, 4, 1);
+  }
+}
+const DOME = [10, 7, 5, 4, 3, 2, 2, 2];
+function siloTop(x, left) {
+  x.save(); x.translate(0, 8); tankBody(x, left); x.restore();
+  for (let r = 0; r < 8; r++) {
+    const s = DOME[r];
+    if (left) { R(x, C.deep, s, r, 1, 1); R(x, r === 0 ? C.deep : C.teal, s + 1, r, 15 - s, 1); if (r > 1) R(x, C.sky, s + 2, r, 2, 1); }
+    else { R(x, C.deep, 15 - s, r, 1, 1); R(x, r === 0 ? C.deep : C.teal, 0, r, 15 - s, 1); if (r > 1) R(x, C.navy, Math.max(8, 15 - s - 5), r, Math.min(5, 15 - s), 1); }
+  }
+  R(x, C.deep, left ? 2 : 0, 8, 14, 1);
+}
+TILE.t = canvasOf(16, 16, x => tankBody(x, true));
+TILE.y = canvasOf(16, 16, x => tankBody(x, false));
+TILE.T = canvasOf(16, 16, x => siloTop(x, true));
+TILE.Y = canvasOf(16, 16, x => siloTop(x, false));
+// '=' horizontal pipe, '|' vertical pipe, '+' junction box, 'i' support post (not solid)
+// access shaft (2 wide): H J flanged top, V W body, v w hanging from a ceiling; M N side pipe; K underground brick
+// L admin building roof. I hidden block and A gold hard hat are NOT solid (I only stops the operator's head).
+const SOLID = new Set(['G', 'g', 'B', 'Q', 'P', 'U', 'S', 'T', 'Y', 't', 'y', '=', '|', '+', 'X', 'Z', 'H', 'J', 'V', 'W', 'v', 'w', 'M', 'N', 'K', 'L']);
+TILE.L = canvasOf(16, 16, x => {
+  R(x, C.deep, 0, 0, 16, 16); R(x, '#a39a8f', 0, 1, 16, 14); R(x, '#c9c1b5', 0, 1, 16, 3); R(x, '#ece6da', 0, 1, 16, 1);
+  R(x, '#8c827a', 0, 12, 16, 3); for (const [a, b] of [[3, 6], [10, 8], [6, 10], [13, 5]]) R(x, '#8c827a', a, b, 1, 1);
+});
+function shaftTile(left, top) {
+  return canvasOf(16, 16, x => {
+    R(x, C.deep, 0, 0, 16, 16);
+    if (left) { R(x, C.grey, 1, 0, 15, 16); R(x, C.lgrey, 3, 0, 3, 16); }
+    else { R(x, C.grey, 0, 0, 15, 16); R(x, C.dgrey, 9, 0, 6, 16); }
+    if (top) {   // bolted sky-blue flange around the hatch
+      R(x, C.deep, 0, 0, 16, 7);
+      if (left) { R(x, C.sky, 1, 1, 15, 5); R(x, C.light, 1, 1, 15, 1); R(x, C.navy, 4, 3, 2, 2); R(x, C.navy, 11, 3, 2, 2); }
+      else { R(x, C.sky, 0, 1, 15, 5); R(x, C.light, 0, 1, 15, 1); R(x, C.teal, 9, 2, 6, 4); R(x, C.navy, 3, 3, 2, 2); R(x, C.navy, 10, 3, 2, 2); }
+    } else {     // yellow and navy band
+      for (let i = left ? 1 : 0; i < (left ? 16 : 15); i++) R(x, ((i >> 2) % 2) ? C.navy : '#ffc72c', i, 9, 1, 3);
+    }
+  });
+}
+TILE.H = shaftTile(true, true); TILE.J = shaftTile(false, true);
+TILE.V = shaftTile(true, false); TILE.W = shaftTile(false, false);
+TILE.v = canvasOf(16, 16, x => { x.translate(0, 16); x.scale(1, -1); x.drawImage(TILE.H, 0, 0); });
+TILE.w = canvasOf(16, 16, x => { x.translate(0, 16); x.scale(1, -1); x.drawImage(TILE.J, 0, 0); });
+TILE.K = canvasOf(16, 16, x => {
+  R(x, '#04111f', 0, 0, 16, 16);
+  for (const [a, b, w, h] of [[1, 1, 7, 6], [9, 1, 6, 6], [1, 9, 3, 6], [5, 9, 7, 6], [13, 9, 2, 6]]) { R(x, '#123552', a, b, w, h); R(x, '#1b4a6e', a, b, w, 1); }
+});
+// boss gate: navy frame with yellow and navy hazard stripes (tiles seamlessly up the column)
+const GATE_TILE = canvasOf(16, 16, x => {
+  x.fillStyle = C.deep; x.fillRect(1, 0, 14, 16);
+  for (let j = 0; j < 16; j++) for (let i = 0; i < 10; i++) { x.fillStyle = ((i + j) >> 2) % 2 ? C.navy : '#ffc72c'; x.fillRect(3 + i, j, 1, 1); }
+  x.fillStyle = C.lgrey; x.fillRect(2, 0, 1, 16); x.fillRect(13, 0, 1, 16);
+});
+const PIPEISH = new Set(['=', '|', '+', 'T', 'Y', 't', 'y']);
+
+// ---------- tiny 3x5 digit font for score pop-ups ----------
+const DIG = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001',
+  '111100111001111', '111100111101111', '111001001001001', '111101111101111', '111101111001111'];
+function drawNum(str, x, y) {
+  for (const pass of [[C.deep, 1], ['#fff', 0]]) {
+    ctx.fillStyle = pass[0];
+    [...str].forEach((d, n) => { const g = DIG[+d]; if (!g) return; for (let i = 0; i < 15; i++) if (g[i] === '1') ctx.fillRect(x + n * 4 + (i % 3) + pass[1], y + ((i / 3) | 0) + pass[1], 1, 1); });
+  }
+}
+
+// ---------- themes ----------
+const THEMES = {
+  day:   { sky:['#8fd3ef', '#cdebf6', '#eef8fb'], far:'#b7cfdf', mid:'#93b2c7', midD:'#7a9bb3', road:'#8a959d', roadLine:'#e9eef1', fence:'#a3b3bf',
+           pit:'#1b3a57', cloud:'#ffffff', cloudShade:C.pale, clouds:true, trees:true, steam:'255,255,255' },
+  haze:  { sky:['#a6d6ea', '#d5e9f0', '#ece9e4'], far:'#c2d1db', mid:'#9cb3c3', midD:'#8099ac', road:'#8f979c', roadLine:'#eef0f1', fence:'#aab5bd',
+           pit:'#1b3a57', cloud:'#ffffff', cloudShade:'#e3e0dc', clouds:true, trees:true, steam:'255,255,255' },
+  dusk:  { sky:['#1f4b74', '#5f8fb6', '#d8c3b4'], far:'#5d7f9c', mid:'#456b8c', midD:'#33597a', road:'#3d5d7a', roadLine:'#d8c3b4', fence:'#6a879f',
+           pit:'#0b2a44', cloud:'#e8cfc0', cloudShade:'#c9a99a', clouds:true, trees:false, lights:true, steam:'235,225,220' },
+  night: { sky:['#030f1f', '#092745', '#17406a'], far:'#173a5e', mid:'#1f4a70', midD:'#143556', road:'#1b2f45', roadLine:'#5d7b92', fence:'#2c4c6a',
+           pit:'#020b16', clouds:false, trees:false, stars:true, night:true, lights:true, steam:'170,200,225' },
+};
+
+// ---------- stages (original layouts) ----------
+const STAGES = [
+  // room: press Down on the access pipe at tile 26 to drop into an underground oil room (built past the end
+  // of the level at tile 186), then walk into its side pipe to pop up out of the pipe at tile 57, about a
+  // screen before Operator Ebso's hut. Nothing marks the entrance: players find it for themselves.
+  // Tiles: I hidden block (invisible until hit from below), A gold hard hat (3 per stage), Z Special Star cell.
+  // check: the leaking valve the operator closes for the checkpoint. Enemy entries with 'drum' are leaky drums.
+  { name:'Area A', theme:'day', lw:180, finish:158, st:165, check:85, time:300, truck:6, speed:0.45,
+    room:{ x0:186, w:24, entry:26, entryTop:10, exit:57, exitTop:11, fill(row, r) {
+      row(r + 2, 5, 'CC'); row(r + 2, 8, 'CC');
+      row(r + 6, 12, 'CCCCCCCCCCCC');
+      row(r + 7, 9, 'SSSSPSSSS');                             // steel shelf with a power cell in the middle
+      row(r + 7, 7, 'CCCCCCCCC'); row(r + 7, 6, 'CCCCCCCCC'); row(r + 9, 4, 'CCCCC');
+      row(r + 11, 4, 'A');                                    // gold hard hat above the shelf
+      row(r + 18, 9, 'QQ');
+    } },
+    npc:{ tx:72.5, ty:10, say:"Don't worry about rushing to the gantry, it's all automated." },   // smoko hut up on the raised ground halfway through
+    gaps:[[44, 46], [66, 68], [102, 104], [108, 110], [143, 145]],
+    plateaus:[[30, 40, 11], [72, 82, 10], [128, 131, 10], [132, 135, 11], [136, 139, 12], [150, 155, 9]],
+    enemies:[[20, 12], [29, 12], [33, 10], [36, 10], [42, 12], [53, 7], [62, 12], [64, 12], [70, 12], [77, 9], [80, 9],
+      [50, 12, 'drum'], [93, 12], [99, 12], [113, 12], [115, 12], [122, 12, 'drum'], [124, 12], [126, 12], [130, 9], [134, 10], [148, 12], [152, 8]],
+    vents:[],
+    build({ row, set, silo, vpipe, pipe }) {
+      row(12, 9, 'BBQBB'); silo(22, 3);
+      row(17, 9, 'I'); row(17, 6, 'A'); row(100, 9, 'I'); row(57, 2, 'A');
+      row(26, 10, 'HJ'); row(26, 11, 'VW'); row(26, 12, 'VW');   // access pipe down to the oil room
+      row(57, 11, 'HJ'); row(57, 12, 'VW');                       // where the shortcut comes back up
+      row(34, 7, 'Q  P');
+      row(48, 10, 'BBB'); row(52, 8, 'BQB'); row(56, 6, 'BBBB'); row(56, 5, 'CCCC');
+      silo(60, 2);
+      pipe(63, 10, 7, [63, 69]); row(65, 9, 'CCCC');                 // pipe bridge over the pit
+      row(75, 6, 'QBQ'); row(79, 6, 'C C');
+      vpipe(87, 2); set(87, 10, '+'); pipe(88, 10, 2); silo(90, 4);  // pipework feeding a silo
+      silo(95, 2); vpipe(98, 3);
+      row(102, 9, 'CCC'); vpipe(106, 2); row(108, 9, 'CCC');
+      pipe(113, 9, 8, [113, 117, 120]); pipe(118, 6, 7, [122, 124]);   // two-level pipe rack
+      row(114, 8, 'CCC'); row(119, 5, 'CCCCC'); row(115, 5, 'P');
+      pipe(147, 10, 2, [147]); row(151, 5, 'CCCC');
+    } },
+  // halfway through, the operator walks in the front door of the admin building (tile 95 onwards is indoors).
+  // Inside there are three ways through: the ground floor, the first floor (ride the lift at tile 105 up) and,
+  // for anyone who finds the hidden blocks above Ebso's hut, the roof. The Jammed Copier guards the gate at 182.
+  { name:'Admin Building', theme:'haze', lw:205, finish:185, st:192, check:86, time:340, truck:5, speed:0.5, admin:95, roof:3,
+    boss:{ kind:'copier', trigger:170, gate:182, check:166 },
+    movers:[{ kind:'lift', tx:105, top:7, bottom:13 }],
+    npc:{ tx:90, say:"If you're looking for the mobile phone, it's in the office. I don't work for a call centre." },
+    gaps:[[40, 42], [70, 73], [118, 120], [150, 152]],
+    plateaus:[[96, 104, 11], [158, 164, 11]],
+    enemies:[[15, 12], [22, 12], [34, 12], [38, 12], [50, 12], [53, 12], [58, 12, 'drum'], [63, 12], [77, 12], [86, 12], [88, 12], [102, 10],
+      [110, 12], [113, 12], [114, 12, 'drum'], [116, 6], [125, 2], [126, 12], [128, 6], [140, 6], [140, 12], [143, 12], [144, 12, 'drum'], [146, 12], [160, 10]],
+    vents:[35, 37, 63, 82, 88, 109, 112, 115],
+    build({ row, set, silo, pipe }) {
+      row(10, 9, 'BQB');
+      silo(18, 2); silo(24, 3); pipe(26, 10, 4, [27, 29]); silo(30, 4); row(30, 8, 'CC');
+      pipe(46, 10, 6, [46, 51]); pipe(50, 7, 7, [54, 56]); row(51, 6, 'CCCCC'); row(52, 4, 'P'); row(52, 2, 'A');
+      silo(60, 3); silo(66, 2);
+      pipe(69, 9, 6, [69, 74]); row(70, 8, 'CCCC');
+      row(80, 9, 'BQBQB'); row(84, 5, 'Z');   // Special Star in the high cell
+      row(88, 10, 'I'); row(89, 7, 'I'); row(90, 4, 'I');           // hidden steps up onto the roof
+      silo(99, 3, 11);
+      row(108, 9, 'CCCCCCCC');
+      silo(124, 2); silo(128, 3); silo(132, 3); silo(136, 3); row(132, 9, 'CC');
+      for (let x = 107; x <= 157; x++) set(x, 7, 'G');             // first floor (step off the end onto the pad at 158)
+      row(112, 5, 'CCCC'); row(130, 5, 'CCC'); row(147, 5, 'A');
+      for (let x = 92; x <= 162; x++) set(x, 3, 'L');              // the roof (overhangs the front door a little)
+      row(100, 2, 'C C C C'); row(138, 2, 'C C C C'); row(156, 2, 'A');
+      row(156, 9, 'BQB');
+      for (let y = 4; y <= 12; y++) row(182, y, 'X');              // the gate the Jammed Copier guards
+    } },
+  { name:'Area B', theme:'dusk', lw:180, finish:160, st:167, check:88, time:300, truck:5, speed:0.5, scene:'tanks',
+    // second oil room: access pipe at tile 74, back up out of the pipe at tile 131
+    room:{ x0:186, w:24, entry:74, entryTop:10, exit:131, exitTop:11, fill(row, r) {
+      row(r + 2, 6, 'CC');
+      row(r + 5, 10, 'SSS'); row(r + 5, 9, 'CCC');
+      row(r + 10, 8, 'SSSS'); row(r + 10, 7, 'CCCC');
+      row(r + 15, 6, 'SSS'); row(r + 15, 5, 'CCC'); row(r + 16, 3, 'A');
+      row(r + 6, 12, 'CCCCCCCCCCCC');
+      row(r + 18, 9, 'QQ');
+    } },
+    npc:{ tx:83, say:"I've been telling the company for 12 years that I want to become a Panel Operator." },
+    gaps:[[20, 22], [34, 37], [50, 52], [62, 66], [80, 82], [96, 99], [112, 114], [126, 130], [144, 146]],
+    plateaus:[[150, 155, 11]],
+    enemies:[[16, 12], [28, 12], [30, 12], [42, 12], [46, 12], [56, 12], [58, 12, 'drum'], [72, 12], [76, 12], [78, 12], [88, 12], [103, 12],
+      [107, 12], [110, 12], [133, 12], [138, 12], [140, 12, 'drum'], [141, 12], [152, 10]],
+    vents:[],
+    build({ row, silo, vpipe, pipe }) {
+      row(12, 9, 'BQB'); row(20, 9, 'CCC');
+      pipe(33, 10, 6, [33, 38]); row(34, 9, 'CCCC');
+      row(44, 9, 'BPB'); row(40, 9, 'I');
+      pipe(63, 10, 3); row(63, 9, 'CCC'); row(64, 5, 'A');         // hanging pipe over the widest gap
+      silo(70, 2);
+      row(74, 10, 'HJ'); row(74, 11, 'VW'); row(74, 12, 'VW');     // access pipe down to the oil room
+      silo(90, 3); pipe(92, 10, 5, [93]);
+      row(104, 9, 'BBQBB'); row(106, 5, 'Q'); row(116, 8, 'I');
+      vpipe(118, 1); vpipe(120, 2); vpipe(122, 3); vpipe(124, 4); pipe(127, 8, 2); row(127, 7, 'CC'); row(124, 5, 'A');
+      row(131, 11, 'HJ'); row(131, 12, 'VW');                      // where the shortcut comes back up
+      row(136, 9, 'QQQ');
+    } },
+  // finale: after the arch the operator runs ~5 s to Danny's office at tile 247 while the scene changes colour
+  // boss: Big Smog drops in once the operator passes tile 181; the gate at tile 198 opens when it is beaten
+  // crane: climb the silos to the high pipe rack at tile 79 and ride the hook over the pit to the high walkway
+  { name:'Tank Farm', theme:'night', lw:262, finish:200, st:207, check:96, time:400, truck:4, speed:0.55, finale:true, office:247, scene:'major',
+    boss:{ kind:'smog', trigger:181, gate:198, check:177 },
+    movers:[{ kind:'hook', tx0:82, tx1:92, top:5 }],
+    npc:{ tx:91, say:"You'll be rewarded handsomely at bonus time, just like I was." },
+    gaps:[[24, 26], [44, 47], [66, 68], [86, 90], [112, 114], [134, 137], [160, 163]],
+    plateaus:[[52, 60, 10], [118, 124, 11], [140, 146, 9]],
+    enemies:[[14, 12], [29, 12], [33, 12], [40, 12, 'drum'], [41, 12], [50, 12], [56, 9], [59, 9], [63, 12], [65, 12], [74, 12], [84, 12], [103, 12],
+      [97, 12], [102, 12], [106, 12], [108, 12, 'drum'], [110, 12], [120, 10], [128, 12], [143, 8], [148, 12], [155, 12], [156, 12, 'drum'], [168, 12], [170, 12], [174, 12]],
+    vents:[16, 19, 55, 58, 78, 100, 104, 108, 143, 166],
+    build({ row, silo, vpipe, pipe }) {
+      row(10, 9, 'QBQ'); silo(20, 2);
+      pipe(23, 9, 5, [23, 27]); row(23, 8, 'CCCCC');
+      pipe(30, 10, 5, [30, 34]); pipe(35, 7, 5, [37, 39]); row(37, 4, 'P'); row(35, 6, 'CC');
+      row(64, 8, 'I'); row(64, 4, 'A');                            // hidden block, then a hat above it
+      silo(72, 3); pipe(74, 8, 2); silo(76, 5); silo(80, 3);
+      pipe(79, 5, 3, [79]);                                         // high pipe rack where the crane hook picks you up
+      pipe(87, 9, 3); row(87, 8, 'CCC');
+      pipe(94, 5, 4, [95]);                                         // where the hook drops you off
+      row(96, 9, 'BQBQB'); row(98, 5, 'BZB'); row(98, 4, 'CCC');   // Special Star between the bricks
+      pipe(101, 5, 8, [103, 107]); row(106, 2, 'A');               // high walkway
+      silo(121, 3, 11);
+      vpipe(127, 2); vpipe(129, 4); vpipe(131, 6);
+      vpipe(139, 2);
+      pipe(150, 9, 8, [150, 153, 157]); row(152, 5, 'CCCC');
+      row(165, 9, 'I'); row(165, 5, 'A'); row(168, 9, 'Q');
+      for (let y = 4; y <= 12; y++) row(198, y, 'X');   // the gate Big Smog guards
+    } },
+];
+
+let STAGE = 0, S, TH, LW, MW, FINISH, ST, CHECK_X, GAPS, PLATEAUS, DECO, skyGrad;
+function buildLevel() {
+  const m = []; for (let y = 0; y < ROWS; y++) m.push(new Array(LW).fill('.'));
+  const set = (x, y, c) => { if (x >= 0 && x < LW && y >= 0 && y < ROWS) m[y][x] = c; };
+  const row = (x, y, s) => { for (let i = 0; i < s.length; i++) if (s[i] !== ' ') set(x + i, y, s[i]); };
+  const silo = (x, h, base = 13) => { const top = base - h; for (let y = top; y < base; y++) { set(x, y, y === top ? 'T' : 't'); set(x + 1, y, y === top ? 'Y' : 'y'); } };
+  const vpipe = (x, h, base = 13) => { for (let k = 0; k < h; k++) set(x, base - 1 - k, '|'); };
+  const pipe = (x, y, len, posts = []) => {
+    for (let i = 0; i < len; i++) set(x + i, y, '=');
+    for (const p of posts) for (let yy = y + 1; yy < ROWS && m[yy][p] === '.'; yy++) set(p, yy, 'i');
+  };
+  for (let x = 0; x < LW; x++) if (!GAPS.some(([a, b]) => x >= a && x <= b)) { set(x, 13, 'G'); set(x, 14, 'g'); }
+  for (const [a, b, top] of PLATEAUS) for (let x = a; x <= b; x++) { set(x, top, 'G'); for (let y = top + 1; y < ROWS; y++) set(x, y, 'g'); }
+  S.build({ set, row, silo, vpipe, pipe });
+  if (S.room) {   // the underground oil room, out of sight past the end of the level
+    const r = S.room.x0;
+    for (let x = S.lw; x < LW; x++) for (let y = 0; y < ROWS; y++) set(x, y, 'K');
+    for (let x = r + 1; x < r + S.room.w - 1; x++) for (let y = 1; y <= 12; y++) set(x, y, '.');
+    row(r + 2, 1, 'vw');                                      // the pipe the operator drops out of
+    S.room.fill(row, r);                                      // this room's drips, shelves and hard hat
+    row(r + 20, 11, 'MNN'); row(r + 20, 12, 'MNN');           // side pipe back up to the level
+  }
+  return m;
+}
+// top row of the ground (or raised pad) under a column
+function surfaceRow(m, tx) { let y = ROWS - 1; if (!SOLID.has(m[y][tx])) return ROWS; while (y > 0 && SOLID.has(m[y - 1][tx])) y--; return y; }
+
+// ---------- background decoration (seeded per stage) ----------
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function makeDeco(i, m) {
+  seed = 7 + i * 1013;
+  const D = { clouds: [], far: [], terminal: [], near: [], stars: [] };
+  for (let x = 20; x < LW * 16 * 0.15 + 700; x += 110 + rnd() * 130) D.clouds.push({ x, y: 16 + rnd() * 50, n: 2 + ((rnd() * 3) | 0) });
+  const major = S.scene === 'major';
+  for (let x = 0; x < LW * 16 * 0.2 + 700;) {
+    const k = rnd(); let w;
+    if (S.scene && k < 0.8) {   // tank farm stages: rows of distant storage tanks
+      w = (major ? 50 : 32) + ((rnd() * (major ? 40 : 28)) | 0); D.far.push({ x, k: 'ftank', w, h: (major ? 34 : 26) + rnd() * (major ? 24 : 16) });
+    } else if (S.scene && k < 0.9) { w = 28; D.far.push({ x: x + 14, k: 'sphere', w, r: 10 + rnd() * 4 }); }
+    else if (S.scene) { w = 6; D.far.push({ x, k: 'stack', w, h: 80 + rnd() * 20 }); }
+    else if (k < 0.3) { w = 9 + ((rnd() * 6) | 0); D.far.push({ x, k: 'col', w, h: 50 + rnd() * 45, steam: rnd() < 0.4 }); }
+    else if (k < 0.45) { w = 6; D.far.push({ x, k: 'stack', w, h: 92 + rnd() * 22 }); }
+    else if (k < 0.62) { w = 28; D.far.push({ x: x + 14, k: 'sphere', w, r: 11 + rnd() * 4 }); }
+    else { w = 30 + ((rnd() * 30) | 0); D.far.push({ x, k: 'unit', w, h: 16 + rnd() * 20 }); }
+    x += w + 4 + rnd() * 14;
+  }
+  for (let x = 30; x < LW * 16 * 0.4 + 700;) {
+    const k = rnd();
+    if (major && k < 0.85) { const w = 84 + ((rnd() * 44) | 0); D.terminal.push({ x, k: 'tank', w, h: 70 + rnd() * 26 }); x += w + 8 + rnd() * 14; }
+    else if (S.scene === 'tanks' && k < 0.8) { const w = 46 + ((rnd() * 26) | 0); D.terminal.push({ x, k: 'tank', w, h: 46 + rnd() * 20 }); x += w + 8 + rnd() * 18; }
+    else if (TH.water && k < 0.3) { D.terminal.push({ x, k: 'ship', w: 150 }); x += 190 + rnd() * 80; }
+    else if (k < 0.6) { const w = 44 + ((rnd() * 20) | 0); D.terminal.push({ x, k: 'tank', w, h: 22 + rnd() * 12 }); x += w + 10 + rnd() * 24; }
+    else if (k < 0.82) { D.terminal.push({ x: x + 18, k: 'sphere', r: 15 }); x += 52; }
+    else { D.terminal.push({ x, k: 'rack', w: 70 }); x += 84; }
+  }
+  for (let n = 0; n < 70; n++) D.stars.push({ x: rnd() * 900, y: rnd() * 120, p: (rnd() * 90) | 0 });
+  const free = tx => {
+    for (const x of [tx - 1, tx, tx + 1, tx + 2]) {
+      if (x < 0 || x >= LW || m[13][x] !== 'G' || m[12][x] !== '.' || m[11][x] !== '.') return false;
+      if (S.vents.includes(x)) return false;
+    }
+    if (S.npc && tx > S.npc.tx - 3 && tx < S.npc.tx + 5) return false;
+    if (S.admin && tx > S.admin - 4) return false;   // no trees or drums inside the admin building
+    return !(S.truck != null && tx > S.truck - 3 && tx < S.truck + 7);
+  };
+  const kinds = TH.trees ? ['tree', 'bush', 'bush', 'drums', 'valve'] : TH.water ? ['bollard', 'drums', 'lamp', 'bollard'] : ['drums', 'valve', 'lamp', 'drums'];
+  // office skyline for the final scene
+  D.city = []; D.city2 = [];
+  for (let x = 0; x < LW * 16 * 0.2 + 700;) { const w = 24 + ((rnd() * 40) | 0); D.city.push({ x, w, h: 40 + rnd() * 80 }); x += w + 2 + rnd() * 10; }
+  for (let x = 0; x < LW * 16 * 0.4 + 700;) { const w = 34 + ((rnd() * 36) | 0); D.city2.push({ x, w, h: 30 + rnd() * 50, band: rnd() < 0.5 }); x += w + 12 + rnd() * 30; }
+  for (let tx = 6; tx < (S.finale ? S.finish - 2 : MW - 30); tx += 6 + ((rnd() * 8) | 0)) if (free(tx)) D.near.push({ tx, kind: kinds[(rnd() * kinds.length) | 0], s: 1 + ((rnd() * 3) | 0) });
+  // office furniture along the floor of the admin building
+  D.office = [];
+  if (S.admin) {
+    const okFloor = tx => [tx, tx + 1, tx + 2].every(x => x < LW && m[13][x] === 'G' && m[12][x] === '.' && m[11][x] === '.' && !S.vents.includes(x));
+    const okinds = ['desk', 'desk', 'plant', 'cooler', 'printer', 'cabinet'];
+    for (let tx = S.admin + 3; tx < S.st - 2; tx += 4 + ((rnd() * 5) | 0)) if (okFloor(tx)) D.office.push({ tx, kind: okinds[(rnd() * okinds.length) | 0] });
+  }
+  return D;
+}
+
+function loadStage(i) {
+  STAGE = i; S = STAGES[i]; TH = THEMES[S.theme];
+  MW = S.lw; LW = S.room ? S.room.x0 + S.room.w : S.lw; FINISH = S.finish; ST = S.st; CHECK_X = S.check; GAPS = S.gaps; PLATEAUS = S.plateaus;
+  skyGrad = ctx.createLinearGradient(0, 0, 0, H);
+  skyGrad.addColorStop(0, TH.sky[0]); skyGrad.addColorStop(0.6, TH.sky[1]); skyGrad.addColorStop(1, TH.sky[2]);
+  DECO = makeDeco(i, buildLevel());
+  hStage.textContent = '1-' + (i + 1);
+}
+
+// ---------- audio (original sound effects) ----------
+let actx = null, muted = false;
+function audioOn() {
+  if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  if (actx && actx.state === 'suspended') actx.resume();
+}
+function tone(f, dur, type = 'square', vol = 0.06, to = null, delay = 0) {
+  if (!actx || muted) return;
+  const t = actx.currentTime + delay, o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(actx.destination); o.start(t); o.stop(t + dur + 0.03);
+}
+const notes = (list, step, type = 'square', vol = 0.05) => list.forEach((f, i) => f && tone(f, step * 1.4, type, vol, null, i * step));
+const SFX = {
+  jump: () => tone(260, 0.16, 'square', 0.05, 620),
+  coin: () => { tone(1175, 0.06, 'square', 0.05); tone(1568, 0.22, 'square', 0.05, null, 0.06); },
+  stomp: () => tone(420, 0.12, 'square', 0.07, 110),
+  bump: () => tone(140, 0.09, 'triangle', 0.14, 80),
+  brk: () => { tone(180, 0.18, 'sawtooth', 0.06, 50); tone(90, 0.2, 'triangle', 0.1, 40); },
+  sprout: () => tone(330, 0.35, 'triangle', 0.1, 880),
+  power: () => notes([392, 494, 587, 784, 988, 1175], 0.06),
+  life: () => notes([659, 784, 988, 1319, 1568], 0.07, 'triangle', 0.09),
+  hurt: () => tone(700, 0.45, 'square', 0.05, 140),
+  die: () => notes([523, 494, 440, 0, 349, 330, 262, 196], 0.12, 'triangle', 0.12),
+  flag: () => tone(180, 0.9, 'triangle', 0.1, 1300),
+  clear: () => notes([523, 659, 784, 1047, 0, 784, 1047, 1319], 0.11, 'square', 0.05),
+  tick: () => tone(1800, 0.03, 'square', 0.02),
+  hiss: () => tone(160, 0.35, 'sawtooth', 0.015, 70),
+  star: () => notes([659, 880, 1047, 1319, 1047, 1319, 1568], 0.06, 'square', 0.05),
+  starbeat: () => { const k = (player && (player.star / 24) | 0) % 2; notes(k ? [784, 0, 988, 1175] : [880, 0, 1047, 1319], 0.09, 'triangle', 0.05); },
+  pipe: () => notes([523, 392, 330, 262, 196], 0.06, 'square', 0.05),
+  alarm: () => notes([880, 660, 880, 660, 880, 660], 0.13, 'square', 0.04),
+  thud: () => { tone(95, 0.3, 'triangle', 0.2, 38); tone(60, 0.2, 'sawtooth', 0.04, 30); },
+  bosshit: () => { tone(620, 0.1, 'square', 0.07, 220); tone(300, 0.28, 'sawtooth', 0.05, 70, 0.08); },
+  boom: () => { tone(130, 0.8, 'sawtooth', 0.09, 28); tone(70, 0.6, 'triangle', 0.18, 30); notes([0, 0, 0, 523, 659, 784, 1047, 1319], 0.1, 'square', 0.05); },
+  hat: () => notes([988, 1319, 1568, 1976, 0, 1568, 1976], 0.06, 'square', 0.05),
+  valve: () => { tone(260, 0.3, 'sawtooth', 0.025, 520); tone(110, 0.14, 'triangle', 0.14, 60, 0.32); notes([0, 0, 0, 0, 0, 659, 880], 0.08, 'triangle', 0.08); },
+  print: () => { tone(900, 0.04, 'square', 0.03); tone(700, 0.04, 'square', 0.03, null, 0.06); tone(180, 0.22, 'sawtooth', 0.03, 260, 0.1); },
+  crane: () => { tone(330, 0.12, 'square', 0.03); tone(440, 0.18, 'square', 0.03, null, 0.13); },
+};
+const sfx = n => SFX[n] && SFX[n]();
+
+// ---------- music: a short original loop per area (16th-note steps, MIDI note numbers, 0 = rest) ----------
+const bars = (...b) => b.flat();
+const BASS_A = r => [r, 0, 0, 0, r + 7, 0, 0, 0, r, 0, 0, 0, r + 7, 0, r + 4, 0];
+const SONGS = {
+  // Area A: upbeat, C major
+  areaA: { bpm: 150, hat: [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1], tracks: [
+    { wave: 'square', vol: 0.022, len: 1.7, notes: bars(
+      [76, 0, 79, 0, 84, 0, 79, 0, 81, 0, 79, 0, 76, 0, 74, 0], [77, 0, 81, 0, 84, 0, 81, 0, 79, 0, 77, 0, 76, 0, 74, 0],
+      [74, 0, 79, 0, 83, 0, 79, 0, 81, 0, 83, 0, 86, 0, 83, 0], [84, 0, 0, 79, 0, 0, 76, 0, 79, 0, 0, 0, 72, 0, 0, 0]) },
+    { wave: 'triangle', vol: 0.07, len: 1.8, notes: bars(BASS_A(48), BASS_A(41), BASS_A(43), BASS_A(48)) },
+  ] },
+  // Admin Building: office-y, walking bass under chord stabs (Dm7, G7, Cmaj7, A7)
+  office: { bpm: 112, tracks: [
+    { wave: 'triangle', vol: 0.08, len: 3.2, notes: bars(
+      [38, 0, 0, 0, 41, 0, 0, 0, 45, 0, 0, 0, 48, 0, 0, 0], [43, 0, 0, 0, 47, 0, 0, 0, 50, 0, 0, 0, 47, 0, 0, 0],
+      [36, 0, 0, 0, 40, 0, 0, 0, 43, 0, 0, 0, 47, 0, 0, 0], [45, 0, 0, 0, 49, 0, 0, 0, 52, 0, 0, 0, 49, 0, 0, 0]) },
+    { wave: 'square', vol: 0.012, len: 0.8, chord: true, notes: bars(
+      [0, 0, [62, 65, 69], 0, 0, 0, [62, 65, 69], 0, 0, 0, [62, 65, 69], 0, 0, 0, 0, 0], [0, 0, [65, 67, 71], 0, 0, 0, [65, 67, 71], 0, 0, 0, [65, 67, 71], 0, 0, 0, 0, 0],
+      [0, 0, [64, 67, 71], 0, 0, 0, [64, 67, 71], 0, 0, 0, [64, 67, 71], 0, 0, 0, 0, 0], [0, 0, [61, 64, 67], 0, 0, 0, [61, 64, 67], 0, 0, 0, [61, 64, 67], 0, 0, 0, 0, 0]) },
+    { wave: 'triangle', vol: 0.05, len: 2.6, notes: bars(
+      [0, 0, 0, 0, 0, 0, 0, 0, 77, 0, 76, 0, 74, 0, 72, 0], [71, 0, 0, 0, 74, 0, 0, 0, 77, 0, 0, 0, 0, 0, 0, 0],
+      [76, 0, 0, 0, 0, 0, 74, 0, 72, 0, 71, 0, 67, 0, 0, 0], [69, 0, 0, 0, 73, 0, 76, 0, 0, 0, 79, 0, 0, 0, 0, 0]) },
+  ] },
+  // Area B and the Tank Farm: moody night, slow arpeggios over Am, F, G, Em
+  night: { bpm: 92, tracks: [
+    { wave: 'triangle', vol: 0.045, len: 2.2, notes: bars(
+      [57, 0, 60, 0, 64, 0, 69, 0, 72, 0, 69, 0, 64, 0, 60, 0], [53, 0, 57, 0, 60, 0, 65, 0, 69, 0, 65, 0, 60, 0, 57, 0],
+      [55, 0, 59, 0, 62, 0, 67, 0, 71, 0, 67, 0, 62, 0, 59, 0], [52, 0, 55, 0, 59, 0, 64, 0, 67, 0, 64, 0, 59, 0, 55, 0]) },
+    { wave: 'triangle', vol: 0.08, len: 14, notes: bars([45, ...Array(15).fill(0)], [41, ...Array(15).fill(0)], [43, ...Array(15).fill(0)], [40, ...Array(15).fill(0)]) },
+    { wave: 'sine', vol: 0.05, len: 6, notes: bars(
+      [76, 0, 0, 0, 0, 0, 0, 0, 74, 0, 72, 0, 0, 0, 0, 0], [72, 0, 0, 0, 0, 0, 0, 0, 69, 0, 0, 0, 0, 0, 0, 0],
+      [71, 0, 0, 0, 74, 0, 0, 0, 79, 0, 0, 0, 76, 0, 0, 0], [76, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 71, 0, 0, 0]) },
+  ] },
+  // bosses: tense, driving ostinato in E phrygian
+  boss: { bpm: 164, hat: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1], tracks: [
+    { wave: 'sawtooth', vol: 0.03, len: 0.9, notes: bars(
+      [40, 0, 40, 52, 40, 0, 41, 0, 40, 0, 40, 52, 43, 0, 41, 0], [40, 0, 40, 52, 40, 0, 41, 0, 40, 0, 40, 52, 45, 0, 43, 0]) },
+    { wave: 'square', vol: 0.02, len: 3.5, notes: bars(
+      [64, 0, 0, 0, 65, 0, 0, 0, 64, 0, 0, 0, 67, 0, 65, 0], [64, 0, 0, 0, 65, 0, 0, 0, 71, 0, 0, 0, 72, 0, 71, 0],
+      [76, 0, 0, 0, 77, 0, 76, 0, 74, 0, 72, 0, 71, 0, 72, 0], [71, 0, 0, 0, 0, 0, 65, 0, 64, 0, 0, 0, 0, 0, 0, 0]) },
+  ] },
+};
+const THEME_SONG = { day: 'areaA', haze: 'office', dusk: 'night', night: 'night' };
+const music = { song: null, step: 0, next: 0, bus: null };
+let noiseBuf = null;
+const midiHz = n => 440 * Math.pow(2, (n - 69) / 12);
+function stageSong() { return boss && !boss.done ? 'boss' : THEME_SONG[S.theme] || 'areaA'; }
+function playMusic(name) {
+  if (!actx || music.song === name) return;
+  stopMusic();
+  music.song = name; music.step = 0; music.next = actx.currentTime + 0.08;
+  music.bus = actx.createGain(); music.bus.gain.value = 1; music.bus.connect(actx.destination);
+}
+function stopMusic() {
+  if (music.bus && actx) { const b = music.bus; b.gain.setValueAtTime(0, actx.currentTime); setTimeout(() => b.disconnect(), 400); }
+  music.song = null; music.bus = null;
+}
+function musicVoice(f, t, dur, wave, vol) {
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = wave; o.frequency.setValueAtTime(f, t);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(music.bus); o.start(t); o.stop(t + dur + 0.02);
+}
+function musicHat(t) {
+  if (!noiseBuf) { noiseBuf = actx.createBuffer(1, 2048, actx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const s = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+  s.buffer = noiseBuf; f.type = 'highpass'; f.frequency.value = 7000;
+  g.gain.setValueAtTime(0.025, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+  s.connect(f).connect(g).connect(music.bus); s.start(t); s.stop(t + 0.05);
+}
+// schedules a little ahead of the audio clock; called every animation frame
+function musicTick() {
+  if (!actx || !music.song || !music.bus) return;
+  const sg = SONGS[music.song], dt = 60 / sg.bpm / 4, now = actx.currentTime;
+  if (music.next < now - 0.25) music.next = now + 0.03;   // caught up after a stall
+  const quiet = muted || (player && player.star > 0);       // the Special Star tune plays instead
+  while (music.next < now + 0.15) {
+    if (!quiet) {
+      for (const tr of sg.tracks) {
+        const n = tr.notes[music.step % tr.notes.length]; if (!n) continue;
+        for (const k of (Array.isArray(n) ? n : [n])) musicVoice(midiHz(k), music.next, dt * tr.len, tr.wave, tr.vol);
+      }
+      if (sg.hat && sg.hat[music.step % 16]) musicHat(music.next);
+    }
+    music.step++; music.next += dt;
+  }
+}
+
+// ---------- input ----------
+const keys = {};
+addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT') { if (e.key === 'Enter') e.target.dispatchEvent(new Event('change')); return; }   // typing a name
+  keys[e.code] = true; if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); onAnyKey(e);
+});
+addEventListener('keyup', e => { keys[e.code] = false; });
+const touch = { left: false, right: false, jump: false, run: false, down: false };
+const pointers = new Map();
+function inside(r, p, pad) { return r.width > 0 && p.x >= r.left - pad && p.x <= r.right + pad && p.y >= r.top - pad && p.y <= r.bottom + pad; }
+function updateTouch() {
+  const d = dpad.getBoundingClientRect(), j = bJump.getBoundingClientRect(), r = bRun.getBoundingClientRect();
+  const dn = aD.getBoundingClientRect();
+  let L = false, Rt = false, J = false, Ru = false, Dn = false;
+  for (const p of pointers.values()) {
+    if (inside(dn, p, 10)) Dn = true;
+    else if (inside(d, p, 24)) { if (p.x < d.left + d.width / 2) L = true; else Rt = true; }
+    else if (inside(j, p, 14)) J = true;
+    else if (inside(r, p, 14)) Ru = true;
+  }
+  touch.left = L; touch.right = Rt; touch.jump = J; touch.run = Ru; touch.down = Dn; aD.classList.toggle('pressed', Dn);
+  aL.classList.toggle('pressed', L); aR.classList.toggle('pressed', Rt); bJump.classList.toggle('pressed', J); bRun.classList.toggle('pressed', Ru);
+}
+addEventListener('pointerdown', e => { if (e.pointerType === 'touch') document.body.classList.add('touch'); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); updateTouch(); });
+addEventListener('pointermove', e => { if (pointers.has(e.pointerId)) { pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); updateTouch(); } });
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, e => { pointers.delete(e.pointerId); updateTouch(); });
+addEventListener('blur', () => { pointers.clear(); updateTouch(); for (const k in keys) keys[k] = false; });
+if (matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window) document.body.classList.add('touch');
+addEventListener('contextmenu', e => e.preventDefault());
+
+function input() {
+  return {
+    left: keys.ArrowLeft || keys.KeyA || touch.left,
+    right: keys.ArrowRight || keys.KeyD || touch.right,
+    jump: keys.Space || keys.KeyZ || keys.ArrowUp || keys.KeyW || touch.jump,
+    run: keys.ShiftLeft || keys.ShiftRight || keys.KeyX || touch.run,
+    down: keys.ArrowDown || keys.KeyS || touch.down,
+  };
+}
+
+// ---------- saved progress ----------
+let unlocked = 0;
+try { unlocked = Math.min(STAGES.length - 1, Math.max(0, parseInt(localStorage.getItem('sparkrun.unlocked') || '0', 10) || 0)); } catch (e) {}
+function unlock(i) { if (i > unlocked) { unlocked = Math.min(STAGES.length - 1, i); try { localStorage.setItem('sparkrun.unlocked', String(unlocked)); } catch (e) {} } }
+const loadJSON = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
+const saveJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+// gold hard hats found: one 3-bit mask per stage
+let hatMask = STAGES.map((_, i) => { const a = loadJSON('ebadash.hats', []); return (Array.isArray(a) ? a[i] | 0 : 0) & 7; });
+const hatCount = m => (m & 1) + ((m >> 1) & 1) + ((m >> 2) & 1);
+const hatTotal = () => hatMask.reduce((n, m) => n + hatCount(m), 0);
+// stages cleared on Hard (or Extreme): all four unlock Extreme, 1-4 unlocks Danny
+let hardMask = (loadJSON('ebadash.hard', 0) | 0) & 15;
+const extremeOpen = () => hardMask === 15;
+const dannyOpen = () => !!(hardMask & 8);
+let hero = loadJSON('ebadash.char', 'op') === 'danny' && dannyOpen() ? 'danny' : 'op';
+// touch control layout
+const ctl = Object.assign({ size: 'm', pad: 'left', order: 'run-jump' }, loadJSON('ebadash.controls', {}));
+function applyControls() {
+  controls.style.setProperty('--cs', { s: 0.8, m: 1, l: 1.22 }[ctl.size] || 1);
+  controls.classList.toggle('padR', ctl.pad === 'right');
+  controls.classList.toggle('swap', ctl.order === 'jump-run');
+}
+
+// ---------- difficulty (Normal unless the player picks another on the title screen) ----------
+// boss: Big Smog (1-4); mini: the Jammed Copier (1-2), kept gentle on purpose; quad: four times the enemies
+const DIFFS = {
+  easy:    { name: 'Easy',    enemy: 0.65, time: 100,  ventOn: 50,  thin: true,  startBig: true,  boss: { hp: 2, sp: 0.45 }, mini: { hp: 1, sp: 0.3 } },
+  normal:  { name: 'Normal',  enemy: 1,    time: 0,    ventOn: 70,  thin: false, startBig: false, boss: { hp: 3, sp: 0.7 },  mini: { hp: 2, sp: 0.4 } },
+  hard:    { name: 'Hard',    enemy: 1.45, time: -80,  ventOn: 95,  thin: false, startBig: false, boss: { hp: 4, sp: 0.95 }, mini: { hp: 3, sp: 0.55 } },
+  extreme: { name: 'Extreme', enemy: 1.6,  time: -100, ventOn: 110, thin: false, startBig: false, boss: { hp: 5, sp: 1.15 }, mini: { hp: 4, sp: 0.7 }, quad: true },
+};
+let diff = 'normal';
+const DF = () => DIFFS[diff];
+
+// ---------- game state ----------
+let state = 'title', paused = false, introT = 0;
+let level, ents, parts, pops, bumps, vents, player, camX = 0, score, coins, lives, time, tick = 0, checkpoint, finish, freeze, deathT, prevJump = false;
+let boss = null, shake = 0;   // checkpoint: false, true (halfway) or 2 (at the boss gate)
+const STAR_TIME = 600;        // Special Star lasts 10 seconds
+let under = false, mainEnts = null, warp = null;   // underground oil rooms (1-1, 1-3)
+let movers = [], valveT = 0, valveY = GY;          // lift / crane hook; checkpoint valve (0 = still leaking)
+let hatIndex = new Map(), hatBanner = 0;            // which gold hat each 'A' tile is; "GOLD HAT" notice timer
+const FOES = new Set(['smog', 'drum', 'paper']);
+
+// play-time counters at 60 frames a second: this stage (all lives) and the whole run; a run from 1-1 counts as a full game
+let stageFrames = 0, runFrames = 0, fullRun = false, lastRes = null;
+function newGame(i) { score = 0; coins = 0; lives = 100; checkpoint = false; stageFrames = 0; runFrames = 0; fullRun = i === 0; lastRes = null; loadStage(i); startLevel(); }
+function makePlayer(tx) {
+  const y = surfaceRow(level, tx) * TS - 15;
+  return { x: tx * TS, y, w: 11, h: 15, vx: 0, vy: 0, big: false, face: 1, onGround: true, coyote: 0, jumpBuf: 0, inv: 0, anim: 0, combo: 0, grow: 0, show: true, star: 0, starBeat: 0, ride: null };
+}
+function prepWorld() {
+  level = buildLevel();
+  // Easy leaves out every third enemy; Extreme puts four where there was one; enemy speed scales with difficulty.
+  // Respawning at a checkpoint leaves out the enemies standing right where the operator reappears.
+  const near = tx => (checkpoint === 2 && S.boss && tx > S.boss.check - 8) || (checkpoint === true && tx > CHECK_X - 3 && tx < CHECK_X + 6);
+  const offs = DF().quad ? [0, 20, -20, 40, -40, 60, -60, 80] : [0], want = DF().quad ? 4 : 1;
+  ents = [];
+  S.enemies.forEach(([tx, ty, kind], i) => {
+    if ((DF().thin && i % 3 === 2) || near(tx)) return;
+    let made = 0;
+    // no spawning inside a wall or over a pit; on a narrow ledge the leftover copies squeeze in beside the first
+    const spots = offs.filter(o => { const x = tx * TS + 1 + o; return !o || !(solid(Math.floor(x / TS), ty) || solid(Math.floor((x + 13) / TS), ty) || !solid(Math.floor((x + 7) / TS), ty + 1)); });
+    while (spots.length < want) spots.push(spots.length % 2 ? 3 * spots.length : -3 * spots.length);
+    for (const o of spots) {
+      if (made >= want) break;
+      const x = tx * TS + 1 + o;
+      made++;
+      ents.push(kind === 'drum'
+        ? { type: 'drum', x, y: ty * TS + 2, w: 14, h: 14, vx: 0, vy: 0, active: false, anim: 0, roll: 0, wait: 0 }
+        : { type: 'smog', x, y: ty * TS + 2, w: 14, h: 14, vx: -S.speed * DF().enemy, vy: 0, active: false, anim: 0 });
+    }
+  });
+  vents = S.vents.map((tx, i) => ({ tx, y: surfaceRow(level, tx) * TS, off: (i * 61) % 180, on: false }));
+  parts = []; pops = []; bumps = new Map(); finish = null; freeze = 0; deathT = 0; boss = null; shake = 0;
+  under = false; mainEnts = null; warp = null; hatBanner = 0;
+  valveT = checkpoint ? 999 : 0; valveY = surfaceRow(level, CHECK_X) * TS;
+  // lift (goes up and down on its own) and crane hook (sets off when the operator steps on)
+  movers = (S.movers || []).map(m => m.kind === 'lift'
+    ? { kind: 'lift', x: m.tx * TS, w: 32, y: m.bottom * TS, y0: m.top * TS, y1: m.bottom * TS, dir: -1, wait: 60, dx: 0, dy: 0 }
+    : { kind: 'hook', x: m.tx0 * TS, w: 32, y: m.top * TS, x0: m.tx0 * TS, x1: m.tx1 * TS, ph: 'wait', t: 0, dx: 0, dy: 0 });
+  // number the gold hats left to right so each one keeps its own tick on the stage select
+  hatIndex = new Map(); let n = 0;
+  for (let x = 0; x < LW; x++) for (let y = 0; y < ROWS; y++) if (level[y][x] === 'A') hatIndex.set(x + ',' + y, n++);
+}
+const bossName = () => S.boss && S.boss.kind === 'copier' ? 'JAMMED COPIER' : 'BIG SMOG';
+const hatTicks = i => [0, 1, 2].map(k => (hatMask[i] >> k) & 1 ? '✓' : '·').join(' ');
+function startLevel() {
+  prepWorld();
+  player = makePlayer(checkpoint === 2 && S.boss ? S.boss.check : checkpoint ? CHECK_X + 1 : 3);
+  if (DF().startBig) { player.big = true; player.y -= 8; player.h = 23; }   // Easy: every life starts big (one free hit)
+  camX = Math.max(0, player.x - 64);
+  time = S.time + DF().time; tick = 0;
+  state = 'intro'; introT = 0;
+  bMenu.hidden = false; document.body.classList.add('ingame');
+  const bossLine = S.boss ? `<p class="sub">Beat ${S.boss.kind === 'copier' ? 'the Jammed Copier' : 'Big Smog'} to open the gate</p>` : '';
+  showOverlay(`<h2>STAGE 1-${STAGE + 1}</h2><p class="sub">${S.name}</p>${bossLine}<p class="sub">${DF().name} &middot; Lives &times; ${lives} &middot; Gold hats <b style="color:#ffc72c">${hatTicks(STAGE)}</b></p>`, 'intro');
+}
+function beginPlay() { state = 'play'; hideOverlay(); controls.classList.add('on'); audioOn(); playMusic(stageSong()); }
+
+function solid(tx, ty) {
+  if (tx < 0 || tx >= LW) return true;
+  if (ty < 0 || ty >= ROWS) return false;
+  return SOLID.has(level[ty][tx]);
+}
+function move(e, isP) {
+  e.hitWall = false;
+  e.x += e.vx;
+  const t = Math.floor(e.y / TS), b = Math.floor((e.y + e.h - 1) / TS);
+  if (e.vx > 0) { const tx = Math.floor((e.x + e.w - 1) / TS); for (let ty = t; ty <= b; ty++) if (solid(tx, ty)) { e.x = tx * TS - e.w; e.hitWall = true; if (isP) e.vx = 0; break; } }
+  else if (e.vx < 0) { const tx = Math.floor(e.x / TS); for (let ty = t; ty <= b; ty++) if (solid(tx, ty)) { e.x = (tx + 1) * TS; e.hitWall = true; if (isP) e.vx = 0; break; } }
+  e.y += e.vy; e.onGround = false;
+  const l = Math.floor(e.x / TS), r = Math.floor((e.x + e.w - 1) / TS);
+  if (e.vy > 0) {
+    const prevBottom = e.y + e.h - e.vy, ty = Math.floor((e.y + e.h) / TS);
+    if (prevBottom <= ty * TS + 0.01)   // only land on a tile we were above last frame
+      for (let tx = l; tx <= r; tx++) if (solid(tx, ty)) { e.y = ty * TS - e.h; e.vy = 0; e.onGround = true; break; }
+  } else if (e.vy < 0) {
+    const ty = Math.floor(e.y / TS), hits = [];
+    // a hidden block only counts when the operator's head comes up into it from underneath
+    const fromBelow = e.y - e.vy >= (ty + 1) * TS - 0.01;
+    for (let tx = l; tx <= r; tx++) if (solid(tx, ty) || (isP && fromBelow && ty >= 0 && tx >= 0 && tx < LW && level[ty][tx] === 'I')) hits.push(tx);
+    if (hits.length) {
+      if (isP && hits.length === 1) { // forgive clipping a block corner
+        const tx = hits[0];
+        if ((e.x + e.w) - tx * TS <= 4 && !solid(tx - 1, ty)) { e.x = tx * TS - e.w; return; }
+        if ((tx + 1) * TS - e.x <= 4 && !solid(tx + 1, ty)) { e.x = (tx + 1) * TS; return; }
+      }
+      e.y = (ty + 1) * TS; e.vy = 0.5;
+      if (isP) {
+        const cx = e.x + e.w / 2; let best = hits[0];
+        for (const tx of hits) if (Math.abs(tx * TS + 8 - cx) < Math.abs(best * TS + 8 - cx)) best = tx;
+        hitBlock(best, ty);
+      }
+    }
+  }
+}
+const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+function popText(n, x, y) { pops.push({ kind: 'text', text: String(n), x, y, t: 0 }); }
+function addCoin() {
+  coins++; score += 200; sfx('coin');
+  if (coins >= 100) { coins -= 100; lives++; sfx('life'); }
+}
+
+function hitBlock(tx, ty) {
+  const c = level[ty][tx];
+  if (c === 'Q' || c === 'I') {   // I: a hidden block appears, with a fuel drip in it
+    level[ty][tx] = 'U'; bump(tx, ty); addCoin(); pops.push({ kind: 'coin', x: tx * TS + 3, y: ty * TS - 14, vy: -4.2, t: 0 });
+    if (c === 'I') for (let i = 0; i < 6; i++) parts.push({ x: tx * TS + 8, y: ty * TS + 8, vx: (Math.random() - 0.5) * 2, vy: -1 - Math.random(), t: 0, sparkle: 1 });
+  }
+  else if (c === 'P') { level[ty][tx] = 'U'; bump(tx, ty); sfx('sprout'); ents.push({ type: 'power', x: tx * TS + 2, y: ty * TS, w: 12, h: 13, vx: 0, vy: 0, rise: 16, active: true }); }
+  else if (c === 'Z') { level[ty][tx] = 'U'; bump(tx, ty); sfx('sprout'); ents.push({ type: 'star', x: tx * TS + 2, y: ty * TS, w: 12, h: 12, vx: 0, vy: 0, rise: 16, active: true }); }
+  else if (c === 'B') {
+    if (player.big) {
+      level[ty][tx] = '.'; score += 50; sfx('brk'); killOnTop(tx, ty);
+      for (const [vx, vy] of [[-1.2, -5], [1.2, -5], [-1, -3], [1, -3]]) parts.push({ x: tx * TS + 5, y: ty * TS + 5, vx, vy, t: 0 });
+    } else { bump(tx, ty); sfx('bump'); }
+  } else sfx('bump');
+}
+function bump(tx, ty) { bumps.set(tx + ',' + ty, 10); killOnTop(tx, ty); }
+function killOnTop(tx, ty) {
+  for (const e of ents) if (FOES.has(e.type) && !e.dead && !e.squash && Math.abs(e.y + e.h - ty * TS) <= 3 && e.x + e.w > tx * TS && e.x < tx * TS + TS) flipKill(e);
+}
+function flipKill(e) { e.dead = true; e.vy = -4; e.vx = e.vx > 0 ? 0.8 : -0.8; score += 100; popText(100, e.x, e.y); sfx('stomp'); }
+
+function hurt() {
+  const p = player;
+  if (p.inv > 0 || p.star > 0 || state !== 'play') return;
+  if (p.big) { p.big = false; p.y += 8; p.h = 15; p.inv = 120; p.grow = -36; freeze = 36; sfx('hurt'); }
+  else die(false);
+}
+function die(fell) {
+  if (state !== 'play') return;
+  state = 'dying'; deathT = 0; player.vx = 0; player.vy = fell ? 0 : -5.5; player.fell = fell; player.ride = null; stopMusic(); sfx('die');
+}
+
+function updatePlayer(I) {
+  const p = player, onG = p.onGround;
+  const max = I.run ? 2.5 : 1.4, acc = onG ? 0.09 : 0.07;
+  const dir = (I.right ? 1 : 0) - (I.left ? 1 : 0);
+  p.skid = false;
+  if (dir) {
+    if (onG && Math.sign(p.vx) === -dir && Math.abs(p.vx) > 0.6) { p.vx += dir * 0.22; p.skid = true; }
+    else if (p.vx * dir < max) p.vx = dir * Math.min(max, p.vx * dir + acc);
+    else p.vx = dir * Math.max(max, p.vx * dir - 0.07);   // ease down after letting go of RUN
+    if (onG || Math.abs(p.vx) < 0.3) p.face = dir;
+  } else if (onG) { p.vx *= 0.86; if (Math.abs(p.vx) < 0.05) p.vx = 0; }
+
+  if (I.jump && !prevJump) p.jumpBuf = 7; else if (p.jumpBuf > 0) p.jumpBuf--;
+  if (onG) { p.coyote = 6; p.combo = 0; } else if (p.coyote > 0) p.coyote--;
+  if (p.jumpBuf > 0 && p.coyote > 0) { p.vy = -(5.2 + Math.abs(p.vx) * 0.25); p.jumpBuf = 0; p.coyote = 0; sfx('jump'); }
+  p.vy += (p.vy < 0 && I.jump) ? 0.2 : 0.5;
+  if (p.vy > 6) p.vy = 6;
+  const prevBottom = p.y + p.h;
+  move(p, true);
+  // stand on the lift or the crane hook's beam (you can jump up through them from below)
+  p.ride = null;
+  if (p.vy >= 0) for (const m of movers) {
+    if (p.x + p.w > m.x + 1 && p.x < m.x + m.w - 1 && prevBottom <= m.y + 1 && p.y + p.h >= m.y) {
+      p.y = m.y - p.h; p.vy = 0; p.onGround = true; p.ride = m; break;
+    }
+  }
+  if (!under && p.x < camX) { p.x = camX; if (p.vx < 0) p.vx = 0; }
+  if (p.y > H + 8) die(true);
+  p.anim += Math.abs(p.vx) * 0.11;
+  if (p.inv > 0) p.inv--;
+  if (p.star > 0) {   // Special Star: 10 s of invincibility with its own little tune, which stops as it wears off
+    p.star--;
+    if (p.star > 120 && p.starBeat-- <= 0) { p.starBeat = 24; sfx('starbeat'); }
+    if (p.star % 4 === 0 && p.star > 60) parts.push({ x: p.x + Math.random() * p.w, y: p.y + Math.random() * p.h, vx: (Math.random() - 0.5) * 0.6, vy: -0.6, t: 0, sparkle: 1 });
+  }
+  // walking past the leaking valve shuts it off and saves a checkpoint
+  if (!under && p.x > CHECK_X * TS + 6 && !checkpoint) { checkpoint = true; valveT = 1; sfx('valve'); score += 500; popText(500, p.x, p.y - 8); }
+  // pipes: Down on the access hatch drops into the oil room; walking into the room's side pipe comes back up
+  if (I.down && onHatch()) { startWarp('in'); return; }
+  if (under && I.right && p.onGround && p.y + p.h > 11 * TS && p.x + p.w >= (S.room.x0 + 20) * TS - 1) { startWarp('out'); return; }
+
+  // collect floating sparks
+  const l = Math.floor(p.x / TS), r = Math.floor((p.x + p.w - 1) / TS), t = Math.floor(p.y / TS), b = Math.floor((p.y + p.h - 1) / TS);
+  for (let ty = Math.max(0, t); ty <= Math.min(ROWS - 1, b); ty++) for (let tx = l; tx <= r; tx++) {
+    if (level[ty] && level[ty][tx] === 'C') { level[ty][tx] = '.'; addCoin(); }
+    else if (level[ty] && level[ty][tx] === 'A') collectHat(tx, ty);
+  }
+
+  // run through the finish arch
+  if (!under && p.x > FINISH * TS + 24 && !finish) {
+    finish = { phase: 'walk', t: 0 }; state = 'finish'; p.ride = null; stopMusic(); sfx('flag');
+    lastRes = { stage: recordStage(STAGE, stageFrames), full: STAGE === STAGES.length - 1 && fullRun ? recordFull(runFrames) : null };
+    score += 1000; popText(1000, FINISH * TS + 18, 8 * TS + 14);
+    for (let i = 0; i < 24; i++) parts.push({ x: FINISH * TS + 8 + Math.random() * 40, y: 8 * TS + 12, vx: (Math.random() - 0.5) * 3, vy: -2 - Math.random() * 4, t: 0, confetti: i % 3 });
+  }
+}
+
+// gold hard hat: 2000 points the first time (it's saved straight away), 500 if this one was found on an earlier run
+function collectHat(tx, ty) {
+  level[ty][tx] = '.';
+  const i = hatIndex.get(tx + ',' + ty), had = i != null && ((hatMask[STAGE] >> i) & 1);
+  const pts = had ? 500 : 2000; score += pts; popText(pts, tx * TS, ty * TS); sfx('hat');
+  for (let k = 0; k < 10; k++) parts.push({ x: tx * TS + 8, y: ty * TS + 6, vx: (Math.random() - 0.5) * 2.4, vy: -0.4 - Math.random() * 1.4, t: 0, sparkle: 1 });
+  if (i != null && !had) {
+    hatMask[STAGE] |= 1 << i; saveJSON('ebadash.hats', hatMask);
+    myRec.hats = hatTotal(); pushRecord();
+  }
+  hatBanner = 150;
+}
+// the lift rides up and down by itself; the crane hook waits for the operator, carries them over, then comes back
+function updateMovers() {
+  for (const m of movers) {
+    const ox = m.x, oy = m.y;
+    if (m.kind === 'lift') {
+      if (m.wait > 0) m.wait--;
+      else {
+        m.y += m.dir * 0.7;
+        if (m.y <= m.y0) { m.y = m.y0; m.dir = 1; m.wait = 80; } else if (m.y >= m.y1) { m.y = m.y1; m.dir = -1; m.wait = 80; }
+      }
+    } else {
+      if (m.ph === 'wait') { if (player.ride === m) { m.ph = 'go'; sfx('crane'); } }
+      else if (m.ph === 'go') { m.x = Math.min(m.x1, m.x + 1.1); if (m.x >= m.x1) { m.ph = 'hold'; m.t = 0; } }
+      else if (m.ph === 'hold') { if (++m.t > 90) m.ph = 'back'; }
+      else if (m.ph === 'back') { m.x = Math.max(m.x0, m.x - 1.1); if (m.x <= m.x0) m.ph = 'wait'; }
+    }
+    m.dx = m.x - ox; m.dy = m.y - oy;
+    if (player.ride === m) { player.x += m.dx; player.y += m.dy; }
+  }
+}
+
+// ---------- pipe shortcuts (oil rooms in 1-1 and 1-3) ----------
+function onHatch() {
+  const p = player, R0 = S && S.room;
+  if (!R0 || under || state !== 'play' || !p || !p.onGround) return false;
+  const cx = p.x + p.w / 2, x = R0.entry * TS;
+  return Math.abs(p.y + p.h - R0.entryTop * TS) < 1 && cx > x + 5 && cx < x + 27;
+}
+function startWarp(kind) {
+  const p = player;
+  state = 'warp'; p.vx = 0; p.vy = 0; sfx('pipe');
+  if (kind === 'in') { p.x = S.room.entry * TS + 16 - p.w / 2; warp = { kind, ph: 'sink', t: 0, clipY: S.room.entryTop * TS }; }
+  else { p.face = 1; warp = { kind, ph: 'slide', t: 0, clipX: (S.room.x0 + 20) * TS }; }
+}
+function updateWarp() {
+  const p = player, w = warp; w.t++;
+  if (w.ph === 'sink') { p.y += 0.8; if (p.y > w.clipY + 2) { w.ph = 'dark'; w.t = 0; } }
+  else if (w.ph === 'slide') { p.x += 0.8; p.anim += 0.1; if (p.x > w.clipX + 2) { w.ph = 'dark'; w.t = 0; } }
+  else if (w.ph === 'dark') {
+    if (w.t === 1) {
+      if (w.kind === 'in') {   // into the oil room: drop out of the ceiling pipe
+        under = true; mainEnts = ents; ents = [];
+        p.x = (S.room.x0 + 2) * TS + 16 - p.w / 2; p.y = 2 * TS + 1; p.vy = 0;
+      } else {                 // back up through the pipe further along the level
+        under = false; ents = mainEnts || []; mainEnts = null;
+        p.x = S.room.exit * TS + 16 - p.w / 2; p.y = S.room.exitTop * TS + 2; p.vy = 0;
+        camX = Math.max(0, Math.min(p.x - W * 0.42, MW * TS - W));
+        w.clipY = S.room.exitTop * TS; w.clipX = null;
+      }
+      updateCamera();
+    }
+    if (w.t > 26) {
+      if (w.kind === 'in') { state = 'play'; warp = null; }
+      else { w.ph = 'rise'; w.t = 0; sfx('pipe'); }
+    }
+  } else if (w.ph === 'rise') {
+    p.y -= 0.8;
+    if (p.y + p.h <= w.clipY) { p.y = w.clipY - p.h; p.onGround = true; state = 'play'; warp = null; }
+  }
+}
+// black screen while passing through the pipe
+function drawWarpFade() {
+  if (state !== 'warp' || !warp || warp.ph !== 'dark') return;
+  const a = warp.t < 14 ? 1 : Math.max(0, (26 - warp.t) / 12);
+  ctx.fillStyle = `rgba(2,11,22,${a.toFixed(3)})`; ctx.fillRect(0, 0, W, H);
+}
+
+function updateVents() {
+  for (const v of vents) {
+    const ph = (tick + v.off) % 180, was = v.on;
+    v.ph = ph; v.on = ph < DF().ventOn;
+    const sx = v.tx * TS - camX;
+    if (v.on && !was && sx > -16 && sx < W) sfx('hiss');
+    if (v.on && state === 'play' && overlap(player, { x: v.tx * TS + 3, y: v.y - 44, w: 10, h: 44 })) hurt();
+  }
+}
+
+function updateEnemies() {
+  for (const e of ents) {
+    if (!e.active) {
+      if (e.x < camX + W + (e.type === 'drum' ? 4 : 24)) { e.active = true; if (e.type === 'drum') e.wait = 36; } else continue;
+    }
+    if (e.type === 'power') {
+      if (e.rise > 0) { e.y -= 0.5; e.rise -= 0.5; if (e.rise <= 0) e.vx = 1; continue; }
+      e.vy = Math.min(e.vy + 0.4, 6); move(e, false); if (e.hitWall) e.vx = -e.vx;
+      if (e.y > H + 16) e.remove = true;
+      if (state === 'play' && overlap(player, e)) {
+        e.remove = true;
+        if (!player.big) { player.big = true; player.y -= 8; player.h = 23; player.grow = 40; freeze = 40; }
+        score += 1000; popText(1000, e.x, e.y); sfx('power');
+      }
+      continue;
+    }
+    if (e.type === 'star') {   // rises out of its cell, then bounces along until it falls away
+      if (e.rise > 0) { e.y -= 0.5; e.rise -= 0.5; if (e.rise <= 0) { e.vx = 1.3; e.vy = -3; } continue; }
+      e.vy = Math.min(e.vy + 0.22, 5); move(e, false);
+      if (e.hitWall) e.vx = -e.vx;
+      if (e.onGround) e.vy = -4.4;
+      if (e.y > H + 16) e.remove = true;
+      if (state === 'play' && overlap(player, e)) {
+        e.remove = true; player.star = STAR_TIME; player.starBeat = 0;
+        score += 1000; popText(1000, e.x, e.y); sfx('star');
+      }
+      continue;
+    }
+    if (e.squash) { if (--e.squash <= 0) e.remove = true; continue; }
+    if (e.dead) { e.vy += 0.3; e.y += e.vy; e.x += e.vx; if (e.y > H + 32) e.remove = true; continue; }
+    if (e.type === 'paper') {   // a sheet from the Jammed Copier skating along the floor
+      e.x += e.vx; e.anim++;
+      if (solid(Math.floor((e.vx > 0 ? e.x + e.w : e.x) / TS), Math.floor((e.y + 4) / TS)) || e.x < camX - 24 || e.x > camX + W + 24) { e.remove = true; continue; }
+    } else {
+      if (e.type === 'drum') {   // wobbles for a moment, then rolls at the operator, dribbling oil
+        if (e.wait > 0 && --e.wait === 0) e.vx = (player.x + player.w / 2 < e.x + 7 ? -1 : 1) * (0.8 + 0.35 * DF().enemy);
+        e.roll += e.vx / 6;
+        if (e.vx && tick % 7 === 0) parts.push({ x: e.x + 7 + Math.cos(e.roll) * 4, y: e.y + 9, vx: -e.vx * 0.2, vy: 0, t: 0, oil: 1 });
+      }
+      e.vy = Math.min(e.vy + 0.4, 6); move(e, false); if (e.hitWall) e.vx = -e.vx;
+      if (e.y > H + 16) e.remove = true;
+      e.anim++;
+    }
+    if (state === 'play' && overlap(player, e)) {
+      if (player.star > 0) { flipKill(e); continue; }   // star power knocks enemies flying on touch
+      if (player.vy > 0 && player.y + player.h - e.y < 10) {
+        e.squash = e.type === 'paper' ? 20 : 30; player.vy = input().jump ? -5.6 : -3.8;
+        const pts = [100, 200, 400, 500, 800, 1000][Math.min(player.combo++, 5)];
+        score += pts; popText(pts, e.x, e.y - 4); sfx(e.type === 'drum' ? 'bump' : 'stomp');
+      } else hurt();
+    }
+  }
+  const live = ents.filter(e => (e.type === 'smog' || e.type === 'drum') && e.active && !e.dead && !e.squash);
+  for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
+    const a = live[i], b = live[j];
+    if (overlap(a, b)) { if (a.x < b.x) { a.vx = -Math.abs(a.vx); b.vx = Math.abs(b.vx); } else { a.vx = Math.abs(a.vx); b.vx = -Math.abs(b.vx); } }
+  }
+  ents = ents.filter(e => !e.remove && !(e.active && e.x < camX - 80));
+}
+
+// ---------- boss: Big Smog guards the gate before the last arch ----------
+// walks at the operator, alternates a big hop with puffing out small smog clouds; stomp its head to hit it
+// (1-2 has a gentler mini-boss, the Jammed Copier: it shuffles toward you and prints sheets of paper along the floor)
+function spawnBoss() {
+  const B = S.boss, cop = B.kind === 'copier', d = cop ? DF().mini : DF().boss;
+  boss = { kind: B.kind || 'smog', x: B.gate * TS - (cop ? 64 : 70), y: -70, w: cop ? 30 : 42, h: cop ? 27 : 40, vx: 0, vy: 0, hp: d.hp, max: d.hp, sp: d.sp,
+    ph: 'drop', t: 0, anim: 0, face: -1, flash: 0, moves: 0, wait: 90, banner: 150, done: false, lock: Math.max(camX, (B.gate + 1) * TS + 24 - W) };
+  checkpoint = 2; sfx('alarm'); playMusic('boss');
+}
+function bossLand() {
+  shake = boss.kind === 'copier' ? 8 : 14; sfx('thud');
+  for (let i = 0; i < 8; i++) parts.push({ x: boss.x + 3 + i * (boss.w / 8), y: GY - 4, vx: (i - 3.5) * 0.45, vy: -0.6 - Math.random(), t: 0, dust: 1, r: 3 });
+}
+function bossWalk() { const b = boss; b.ph = 'walk'; b.t = 0; b.wait = ((b.kind === 'copier' ? 100 : 60) + Math.random() * 60) / DF().enemy; }
+function printSheet() {
+  if (ents.filter(e => e.type === 'paper' && !e.dead && !e.squash).length >= 3) return;
+  const b = boss, f = b.face;
+  ents.push({ type: 'paper', x: f > 0 ? b.x + b.w : b.x - 12, y: GY - 8, w: 12, h: 8, vx: f * (1.1 + 0.3 * DF().enemy), vy: 0, active: true, anim: 0 });
+  sfx('print');
+}
+function puffMinion() {
+  if (ents.filter(e => e.type === 'smog' && e.active && !e.dead && !e.squash).length >= 3) return;
+  const b = boss, dir = b.face;
+  ents.push({ type: 'smog', x: b.x + b.w / 2 - 7 + dir * 16, y: b.y + 12, w: 14, h: 14, vx: dir * Math.max(0.6, S.speed * DF().enemy * 1.3), vy: -2.5, active: true, anim: 0 });
+  sfx('hiss');
+}
+function bossBurst() {
+  const b = boss, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  b.done = true; shake = 24; sfx('boom');
+  score += 5000; popText(5000, b.x + 6, b.y);
+  for (let i = 0; i < 28; i++) parts.push({ x: cx, y: cy, vx: (Math.random() - 0.5) * 6, vy: -1 - Math.random() * 4, t: 0, dust: 1, r: 3 + Math.random() * 5 });
+  for (let i = 0; i < 30; i++) parts.push({ x: cx - 20 + Math.random() * 40, y: cy, vx: (Math.random() - 0.5) * 4, vy: -2 - Math.random() * 5, t: 0, confetti: b.kind === 'copier' ? 1 : i % 3 });
+  for (const e of ents) if (FOES.has(e.type) && e.active && !e.dead && !e.squash) flipKill(e);
+  playMusic(THEME_SONG[S.theme]);
+  // the gate drops away
+  const gx = S.boss.gate;
+  for (let ty = 0; ty < ROWS; ty++) if (level[ty][gx] === 'X') {
+    level[ty][gx] = '.';
+    if (ty % 2 === 0) parts.push({ x: gx * TS + 5, y: ty * TS + 4, vx: (Math.random() - 0.3) * 2.5, vy: -2 - Math.random() * 3, t: 0 });
+  }
+}
+function updateBoss() {
+  const B = S.boss, p = player;
+  if (!B) return;
+  if (!boss) { if (state === 'play' && p.x > B.trigger * TS) spawnBoss(); return; }
+  const b = boss; if (b.done) return;
+  b.t++; b.anim++; if (b.banner > 0) b.banner--; if (b.flash > 0) b.flash--;
+  const toward = Math.sign((p.x + p.w / 2) - (b.x + b.w / 2)) || -1;
+  const fall = g => { b.vy = Math.min(b.vy + g, 7); move(b, false); };
+  if (b.kind === 'copier' && b.ph !== 'drop' && b.ph !== 'dead') {
+    if (b.ph === 'walk') {
+      b.face = toward; b.vx = toward * b.sp; fall(0.4);
+      if (b.t > b.wait) { b.ph = 'print'; b.t = 0; b.vx = 0; }
+    } else if (b.ph === 'print') {   // stops, lifts its lid and feeds out a sheet (two on Hard and up)
+      b.vx = 0; b.face = toward; fall(0.4);
+      if (b.t === 30 || (b.max >= 3 && b.t === 56)) printSheet();
+      if (b.t > (b.max >= 3 ? 76 : 54)) bossWalk();
+    } else if (b.ph === 'hurt') { b.vx *= 0.9; fall(0.4); if (b.t > 50) bossWalk(); }
+  } else if (b.ph === 'drop') { b.vx = 0; fall(0.35); if (b.onGround) { bossLand(); bossWalk(); } }
+  else if (b.ph === 'walk') {
+    b.face = toward; b.vx = toward * b.sp; fall(0.4);
+    if (b.t > b.wait) { b.ph = b.moves++ % 2 === 0 ? 'crouch' : 'puff'; b.t = 0; b.vx = 0; }
+  } else if (b.ph === 'crouch') {
+    b.vx = 0; fall(0.4);
+    if (b.t > 24) { b.ph = 'hop'; b.t = 0; b.vy = -7.2; b.vx = toward * (1.1 + b.sp); sfx('jump'); }
+  } else if (b.ph === 'hop') {
+    fall(0.3); if (b.hitWall) b.vx = -b.vx * 0.5;
+    if (b.onGround && b.t > 5) { b.vx = 0; bossLand(); bossWalk(); }
+  } else if (b.ph === 'puff') {
+    b.vx = 0; b.face = toward; fall(0.4);
+    if (b.t === 30 || (b.max > 3 && b.t === 56)) puffMinion();
+    if (b.t > 70) bossWalk();
+  } else if (b.ph === 'hurt') {
+    b.vx *= 0.93; fall(0.4);
+    if (b.t > 60) bossWalk();
+  } else if (b.ph === 'dead') {
+    b.vx = 0; fall(0.4); if (b.t % 8 === 0) { shake = 4; sfx('stomp'); }
+    if (b.t > 72) bossBurst();
+    return;
+  }
+  // stay inside the arena
+  const lo = camX + 4, hi = B.gate * TS - b.w;
+  if (b.x < lo) { b.x = lo; if (b.vx < 0) b.vx = b.ph === 'hop' ? -b.vx * 0.5 : 0; }
+  if (b.x > hi) b.x = hi;
+  if (state !== 'play' || b.ph === 'hurt' || !overlap(p, b)) return;
+  if (b.ph !== 'drop' && p.vy > 0 && p.y + p.h - b.y < 14) {
+    // stomped on the head
+    b.hp--; p.y = b.y - p.h; p.vy = input().jump ? -6.2 : -4.8;
+    score += 1000; popText(1000, b.x + 12, b.y - 6); sfx('bosshit'); freeze = 6; shake = 8;
+    b.flash = 60; b.t = 0; b.vy = -2; b.vx = -toward * 1.6;
+    if (b.hp <= 0) b.ph = 'dead'; else { b.ph = 'hurt'; b.sp += b.kind === 'copier' ? 0.08 : 0.25; }
+    if (b.kind === 'copier') for (let i = 0; i < 8; i++) parts.push({ x: b.x + 15, y: b.y + 6, vx: (Math.random() - 0.5) * 3, vy: -1.5 - Math.random() * 2.5, t: 0, confetti: 1 });
+  } else hurt();
+}
+
+function updateFX() {
+  for (const [k, v] of bumps) { if (v <= 1) bumps.delete(k); else bumps.set(k, v - 1); }
+  for (const p of parts) {
+    if (p.dust) { p.vx *= 0.93; p.vy = p.vy * 0.9 - 0.04; } else if (!p.sparkle) p.vy += 0.3;
+    p.x += p.vx; p.y += p.vy; p.t++;
+  }
+  parts = parts.filter(p => p.y < H + 20 && !(p.dust && p.t > 50) && !(p.sparkle && p.t > 22) && !(p.oil && p.t > 14));
+  if (hatBanner > 0) hatBanner--;
+  if (valveT > 0 && valveT < 999) valveT++;
+  for (const p of pops) {
+    p.t++;
+    if (p.kind === 'coin') { p.vy += 0.28; p.y += p.vy; if (p.t > 28) { p.done = true; popText(200, p.x, p.y); } }
+    else { p.y -= 0.6; if (p.t > 45) p.done = true; }
+  }
+  pops = pops.filter(p => !p.done);
+}
+
+function updateCamera() {
+  if (under) {   // the oil room: centred if it fits, otherwise follow the operator inside it
+    const L = S.room.x0 * TS, Rr = L + S.room.w * TS;
+    camX = Rr - L <= W ? (L + Rr) / 2 - W / 2 : Math.max(L, Math.min(player.x - W / 2, Rr - W));
+    return;
+  }
+  const target = player.x - W * 0.42;
+  if (target > camX) camX = target;
+  if (boss && !boss.done) {   // hold the camera on the arena, gate at the right edge, until Big Smog is beaten
+    if (camX < boss.lock) camX = Math.min(boss.lock, camX + 3);
+    if (camX > boss.lock) camX = boss.lock;
+  }
+  camX = Math.max(0, Math.min(camX, MW * TS - W));
+}
+
+function step() {
+  const I = input();
+  tick++;
+  if (state === 'play' || state === 'dying' || state === 'warp') { stageFrames++; runFrames++; }
+  if (shake > 0) shake--;
+  if (freeze > 0) { freeze--; if (player.grow > 0) player.grow--; else if (player.grow < 0) player.grow++; prevJump = I.jump; return; }
+
+  if (state === 'play') {
+    updateMovers(); updatePlayer(I); updateVents(); updateEnemies(); updateBoss(); updateFX(); updateCamera();
+    if (tick % 24 === 0 && state === 'play') { time--; if (time <= 0) { time = 0; die(false); } }
+  } else if (state === 'warp') {
+    updateWarp(); updateFX();
+  } else if (state === 'finish') {
+    const p = player; finish.t++;
+    updateVents(); updateEnemies(); updateFX();
+    if (finish.phase === 'walk') {
+      p.face = 1; p.vx = S.finale ? 2.5 : 1.2; p.vy = Math.min(p.vy + 0.5, 6); move(p, true); p.anim += S.finale ? 0.2 : 0.13;
+      if (S.finale && p.x >= dannyX() - 20 && p.onGround) {
+        // last stage: stop in front of Danny and shake hands
+        p.x = dannyX() - 20; p.vx = 0; finish.phase = 'shake'; finish.t = 0; sfx('clear');
+        for (let i = 0; i < 30; i++) parts.push({ x: dannyX() - 20 + Math.random() * 40, y: GY - 40, vx: (Math.random() - 0.5) * 3, vy: -2 - Math.random() * 4, t: 0, confetti: i % 3 });
+      } else if (!S.finale && p.x > (ST + 5) * TS + 6) { finish.phase = 'tally'; p.show = false; sfx('clear'); finish.t = 0; }
+    } else if (FINALE_NEXT[finish.phase]) {
+      p.vx = 0; p.vy = Math.min(p.vy + 0.5, 6); move(p, true);
+      const [next, frames] = FINALE_NEXT[finish.phase];
+      if (finish.t > frames) { finish.phase = next; finish.t = 0; if (next === 'talk3') sfx('life'); }
+    } else if (finish.phase === 'tally') {
+      if (finish.t > 50) {
+        if (time > 0) { const n = Math.min(time, 3); time -= n; score += 50 * n; if (finish.t % 3 === 0) sfx('tick'); }
+        else if (finish.t > 60) { finish.phase = 'done'; state = 'clear'; checkpoint = false; unlock(STAGE + 1); showClear(noteHardClear()); }
+      }
+    }
+    updateCamera();
+  } else if (state === 'dying') {
+    deathT++; updateVents();
+    if (deathT > 30 && !player.fell) { player.vy += 0.3; player.y += player.vy; }
+    if (deathT > 150) {
+      lives--;
+      if (lives <= 0) { state = 'over'; showOver(); }
+      else startLevel();
+    }
+  }
+  prevJump = I.jump;
+}
+
+// ---------- drawing: background ----------
+function circle(x, y, r, c) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
+function drawCloud(x, y, n) {
+  ctx.fillStyle = TH.cloud;
+  for (let i = 0; i < n; i++) { ctx.beginPath(); ctx.ellipse(x + i * 14, y - (i % 2) * 4, 12, 9, 0, 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = TH.cloudShade; ctx.fillRect(x - 10, y + 3, n * 14 + 6, 4);
+}
+function drawFlare(x, y) {
+  const f = (tick >> 2) % 3;
+  if (TH.lights) circle(x, y - 5, 9 + f, 'rgba(127,214,242,0.22)');
+  R(ctx, '#ffffff', x - 2, y - 7 - f, 4, 7 + f); R(ctx, C.pale, x - 1, y - 10 - f, 2, 3); R(ctx, C.sky, x - 1, y - 3, 2, 3);
+}
+function steamPuffs(x, y, seedX, spread = 75) {
+  for (let k = 0; k < 3; k++) {
+    const ph = (tick * 0.4 + k * 25 + seedX) % spread;
+    circle(x + Math.sin((ph + seedX) * 0.08) * 2, y - 3 - ph * 0.8, 3 + ph * 0.08, `rgba(${TH.steam},${(0.65 * (1 - ph / spread)).toFixed(3)})`);
+  }
+}
+function drawFar(e, base) {
+  ctx.fillStyle = TH.far;
+  const lit = TH.lights && ((tick + e.x * 3) >> 5) % 4 !== 0;
+  if (e.k === 'col') {
+    ctx.fillRect(e.x, base - e.h, e.w, e.h); ctx.fillRect(e.x - 2, base - e.h - 3, e.w + 4, 3);
+    for (let y = base - e.h + 10; y < base; y += 12) ctx.fillRect(e.x - 3, y, e.w + 6, 2);
+    if (lit) R(ctx, C.light, e.x + 2, base - e.h + 4, 2, 2);
+    if (TH.lights) for (let y = base - e.h + 14; y < base - 6; y += 12) R(ctx, (y + e.x) % 3 ? '#ffe9b0' : C.pale, e.x + e.w - 3, y, 1, 1);
+    if (e.steam) steamPuffs(e.x + e.w / 2, base - e.h - 3, e.x);
+  } else if (e.k === 'stack') {
+    ctx.fillRect(e.x, base - e.h, 5, e.h); ctx.fillRect(e.x - 2, base - 12, 9, 12);
+    for (let y = base - e.h + 8; y < base - 12; y += 16) ctx.fillRect(e.x - 1, y, 7, 1);
+    drawFlare(e.x + 2.5, base - e.h);
+  } else if (e.k === 'sphere') {
+    for (const lx of [-e.r + 2, -4, 3, e.r - 4]) ctx.fillRect(e.x + lx, base - e.r - 4, 2, e.r + 4);
+    circle(e.x, base - e.r - 8, e.r, TH.far);
+    if (lit) R(ctx, C.light, e.x - 1, base - 2 * e.r - 10, 2, 2);
+  } else if (e.k === 'ftank') {   // distant storage tank
+    ctx.fillRect(e.x, base - e.h, e.w, e.h);
+    ctx.beginPath(); ctx.ellipse(e.x + e.w / 2, base - e.h, e.w / 2, 3, 0, Math.PI, 0); ctx.fill();
+    if (TH.lights) { R(ctx, lit ? '#ffe9b0' : C.pale, e.x + 3, base - e.h + 3, 1, 1); R(ctx, '#ffe9b0', e.x + e.w - 4, base - e.h + 3, 1, 1); }
+  } else {
+    ctx.fillRect(e.x, base - e.h, e.w, e.h); ctx.fillRect(e.x - 4, base - e.h + 6, e.w + 8, 2); ctx.fillRect(e.x + 4, base - e.h - 8, 3, 8);
+    if (TH.lights) for (let x = e.x + 3; x < e.x + e.w - 2; x += 7) R(ctx, (x >> 3) % 2 ? '#ffe9b0' : C.pale, x, base - e.h + 11, 2, 1);
+  }
+}
+function drawTerminal(e, base) {
+  const m = TH.mid, d = TH.midD;
+  if (e.k === 'tank') {
+    R(ctx, d, e.x - 1, base - e.h - 1, e.w + 2, e.h + 1); R(ctx, m, e.x, base - e.h, e.w, e.h);
+    const ry = e.w > 70 ? 8 : 4;   // domed roof, taller on the big tanks
+    ctx.fillStyle = d; ctx.beginPath(); ctx.ellipse(e.x + e.w / 2, base - e.h, e.w / 2 + 1, ry + 1, 0, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = m; ctx.beginPath(); ctx.ellipse(e.x + e.w / 2, base - e.h, e.w / 2, ry, 0, Math.PI, 0); ctx.fill();
+    // round shading: light band on the left, shadow on the right
+    R(ctx, 'rgba(255,255,255,0.13)', e.x + Math.round(e.w * 0.12), base - e.h, Math.max(3, Math.round(e.w * 0.12)), e.h);
+    R(ctx, 'rgba(0,0,0,0.18)', e.x + Math.round(e.w * 0.78), base - e.h, Math.round(e.w * 0.22), e.h);
+    R(ctx, C.sky, e.x, base - e.h + 5, e.w, 2); R(ctx, d, e.x, base - 7, e.w, 2);
+    if (e.w > 70) {   // big tanks in the major tank farm: plate seams, wind girder and a roof rail
+      for (let x = e.x + 14; x < e.x + e.w - 4; x += 16) R(ctx, d, x, base - e.h + 8, 1, e.h - 16);
+      R(ctx, d, e.x, base - e.h + 14, e.w, 1);
+      R(ctx, d, e.x + e.w / 2 - 3, base - e.h - 11, 6, 3); R(ctx, C.sky, e.x + e.w / 2 - 1, base - e.h - 12, 2, 1);   // roof vent
+    }
+    for (let i = 0; i < e.h; i += 2) R(ctx, d, Math.round(e.x + 3 + (e.w - 10) * i / e.h), base - i - 1, 3, 1);
+    if (TH.lights && (tick >> 5) % 2) R(ctx, C.light, e.x + (e.w >> 1), base - e.h - 4, 2, 2);
+  } else if (e.k === 'sphere') {
+    for (const lx of [-13, -5, 3, 11]) R(ctx, d, e.x + lx, base - e.r - 8, 2, e.r + 8);
+    circle(e.x, base - e.r - 10, e.r, m); R(ctx, C.sky, e.x - e.r + 1, base - e.r - 10, e.r * 2 - 2, 2);
+    circle(e.x - 5, base - e.r - 15, 3, 'rgba(255,255,255,0.25)');
+  } else if (e.k === 'rack') {
+    for (let x = e.x; x <= e.x + e.w; x += 14) R(ctx, d, x, base - 26, 2, 26);
+    R(ctx, d, e.x - 4, base - 26, e.w + 10, 3); R(ctx, m, e.x - 4, base - 20, e.w + 10, 3); R(ctx, C.sky, e.x - 4, base - 15, e.w + 10, 2);
+  } else if (e.k === 'ship') {
+    // tanker ship moored across the bay
+    ctx.fillStyle = d; ctx.beginPath(); ctx.moveTo(e.x, base - 12); ctx.lineTo(e.x + e.w, base - 12); ctx.lineTo(e.x + e.w - 10, base); ctx.lineTo(e.x + 6, base); ctx.fill();
+    R(ctx, C.navy, e.x + 2, base - 5, e.w - 10, 2);
+    R(ctx, m, e.x + 34, base - 15, e.w - 44, 3);
+    for (let x = e.x + 40; x < e.x + e.w - 14; x += 18) R(ctx, d, x, base - 18, 6, 3);
+    R(ctx, m, e.x + 6, base - 34, 24, 22); R(ctx, m, e.x + 4, base - 36, 28, 3);
+    for (let x = e.x + 9; x < e.x + 28; x += 5) R(ctx, TH.lights ? '#ffe9b0' : C.pale, x, base - 30, 2, 2);
+    R(ctx, C.navy, e.x + 12, base - 46, 8, 10); R(ctx, C.sky, e.x + 12, base - 43, 8, 2);
+  }
+}
+function drawTanker(x, gy) {
+  R(ctx, C.deep, x, gy - 12, 86, 4);                                   // chassis
+  R(ctx, C.deep, x - 1, gy - 33, 62, 22); R(ctx, C.deep, x - 2, gy - 30, 1, 16);
+  R(ctx, '#eef2f4', x, gy - 32, 60, 20); R(ctx, '#ffffff', x + 2, gy - 30, 56, 2);
+  R(ctx, C.navy, x, gy - 22, 60, 5); R(ctx, C.sky, x, gy - 17, 60, 2); R(ctx, C.lgrey, x, gy - 15, 60, 3);
+  for (const hx of [10, 26, 42]) { R(ctx, C.deep, x + hx, gy - 36, 8, 3); R(ctx, C.grey, x + hx + 1, gy - 35, 6, 1); }
+  R(ctx, C.deep, x + 2, gy - 37, 1, 4); R(ctx, C.deep, x + 2, gy - 37, 54, 1);      // walkway rail
+  R(ctx, C.deep, x + 56, gy - 14, 7, 4);                                // hose locker
+  R(ctx, C.deep, x + 63, gy - 31, 23, 21); R(ctx, C.navy, x + 64, gy - 30, 21, 19); R(ctx, C.sky, x + 64, gy - 30, 21, 2);
+  R(ctx, C.deep, x + 73, gy - 28, 11, 8); R(ctx, C.sky, x + 74, gy - 27, 9, 6); R(ctx, C.light, x + 74, gy - 27, 3, 2);
+  R(ctx, C.lgrey, x + 65, gy - 41, 2, 11);
+  R(ctx, C.lgrey, x + 84, gy - 15, 3, 5); R(ctx, '#ffffff', x + 84, gy - 19, 2, 2);
+  for (const wx of [6, 18, 46, 74]) { circle(x + wx + 4, gy - 4, 4.5, C.deep); R(ctx, C.grey, x + wx + 3, gy - 5, 2, 2); }
+}
+function drawBackground() {
+  ctx.fillStyle = skyGrad; ctx.fillRect(0, 0, W, H);
+  const layer = (f, fn) => { const o = Math.round(camX * f); ctx.save(); ctx.translate(-o, 0); fn(o); ctx.restore(); };
+  if (TH.stars) for (const s of DECO.stars) {
+    const sx = ((s.x - camX * 0.05) % 900 + 900) % 900;
+    if (sx < W) R(ctx, (tick + s.p) % 120 < 10 ? C.sky : '#ffffff', sx | 0, s.y | 0, 1, 1);
+  }
+  if (TH.night) { circle(W - 70, 40, 11, '#e9eef1'); circle(W - 65, 37, 10, TH.sky[0]); }
+  if (TH.clouds) layer(0.15, o => { for (const c of DECO.clouds) if (c.x > o - 60 && c.x < o + W + 20) drawCloud(c.x, c.y, c.n); });
+  const farBase = TH.water ? 178 : GY - 12;
+  layer(0.2, o => { for (const e of DECO.far) if (e.x > o - 60 && e.x < o + W + 30) drawFar(e, farBase); });
+  if (TH.water) {
+    R(ctx, '#2f6f98', 0, 178, W, H - 178); R(ctx, '#3f82ad', 0, 178, W, 2);
+    const o = Math.round(camX * 0.4 + tick * 0.2) % 30;
+    for (let x = -o; x < W; x += 30) R(ctx, '#5f9cc3', x, 186 + ((x / 30) & 1) * 6, 10, 1);
+  }
+  const midBase = TH.water ? 186 : GY - 6;
+  layer(0.4, o => { for (const e of DECO.terminal) if (e.x > o - 170 && e.x < o + W + 30) drawTerminal(e, midBase); });
+  if (TH.road) {
+    const ry = GY - 12, o1 = Math.round(camX * 0.6);
+    R(ctx, TH.fence, 0, ry - 14, W, 1); R(ctx, TH.fence, 0, ry - 8, W, 1);
+    for (let x = -(o1 % 14); x < W; x += 14) R(ctx, TH.fence, x, ry - 16, 2, 16);
+    R(ctx, TH.road, 0, ry, W, 12);
+    for (let x = -(o1 % 24); x < W; x += 24) R(ctx, TH.roadLine, x, ry + 5, 10, 1);
+    const span = W + 260;
+    for (let i = 0; i < 2; i++) {
+      const tx = (((i * span) / 2 + tick * 0.8 - camX * 0.6) % span + span) % span - 130;
+      ctx.save(); ctx.translate(Math.round(tx), ry + 10); ctx.scale(0.5, 0.5); drawTanker(0, 0); ctx.restore();
+      if (TH.night) R(ctx, '#fff6c8', Math.round(tx) + 43, ry + 1, 3, 1);
+    }
+  }
+  if (TH.water) {
+    const wy = GY + 8;
+    R(ctx, C.teal, 0, wy, W, H - wy); R(ctx, C.navy, 0, wy + 14, W, H - wy - 14);
+    const o = Math.round(camX + tick * 0.5) % 20;
+    for (let x = -o; x < W; x += 20) R(ctx, C.light, x, wy + 2 + ((x / 20) & 1) * 4, 7, 1);
+  } else R(ctx, TH.pit, 0, GY, W, H - GY);
+  if (S.admin) drawAdminBackground();
+  const k = awuK(); if (k > 0) drawAwuBackground(k);
+}
+// Inside the admin building: painted walls, ceiling lights, windows looking out at the plant, notice boards
+function drawAdminBackground() {
+  const left = S.admin * TS - Math.round(camX) - 6; if (left >= W) return;
+  // with a roof (1-2) the sky shows above it; the walls start under the roof slab
+  const x0 = Math.max(0, left), wl = '#8c827a', top = S.roof ? (S.roof + 1) * TS : 0;
+  const wy = S.roof ? top + 15 : 32, wh = S.roof ? 7 * TS - top - 19 : 76, by = S.roof ? 132 : 50;   // window top and height, wall-item top
+  ctx.save(); ctx.beginPath(); ctx.rect(x0, top, W - x0, GY - top); ctx.clip();
+  R(ctx, '#ece6da', x0, top, W, GY - top);
+  R(ctx, '#ddd4c4', x0, GY - 44, W, 44); R(ctx, '#b9ad98', x0, GY - 46, W, 2); R(ctx, wl, x0, GY - 4, W, 4);
+  const o = camX * 0.9, start = S.admin * TS * 0.9 + 30;
+  for (let k = Math.max(0, Math.floor((o - start - 200) / 176)); ; k++) {
+    const sx = Math.round(start + k * 176 - o); if (sx > W) break;
+    // window onto the plant outside
+    const iy = wy + 2, ih = wh - 4, bot = iy + ih;
+    R(ctx, wl, sx - 2, wy, 100, wh); R(ctx, TH.sky[1], sx, iy, 96, ih); R(ctx, TH.sky[2], sx, bot - 28, 96, 28);
+    for (const [a, w, h] of [[4, 14, 18], [22, 9, 26], [40, 26, 12], [70, 12, 20], [86, 8, 14]]) R(ctx, TH.far, sx + a, bot - Math.min(h, ih - 8), w, Math.min(h, ih - 8));
+    if (ih > 50) { R(ctx, TH.far, sx + 60, bot - 42, 3, 42); R(ctx, '#ffffff', sx + 60, bot - 47, 3, 5); }
+    R(ctx, 'rgba(255,255,255,0.35)', sx + 6, iy + 4, 2, Math.min(30, ih - 8)); R(ctx, 'rgba(255,255,255,0.35)', sx + 10, iy + 4, 1, 20);
+    R(ctx, wl, sx + 31, iy, 2, ih); R(ctx, wl, sx + 63, iy, 2, ih); R(ctx, '#cfc6b8', sx - 4, wy + wh, 104, 3);
+    // something on the wall between windows
+    const bx = sx + 116, kind = k % 3, d = by - 50;
+    if (kind === 0) {   // notice board
+      R(ctx, '#8a6a4a', bx, 50 + d, 44, 32); R(ctx, '#c8a06a', bx + 2, 52 + d, 40, 28);
+      R(ctx, '#ffffff', bx + 5, 55 + d, 10, 12); R(ctx, '#ffe9b0', bx + 18, 56 + d, 9, 9); R(ctx, C.pale, bx + 30, 54 + d, 9, 13); R(ctx, '#ffffff', bx + 16, 68 + d, 14, 8);
+      for (const [a, b] of [[9, 55], [22, 56], [34, 54], [22, 68]]) R(ctx, '#c8501e', bx + a, b + d, 2, 2);
+    } else if (kind === 1) {   // framed picture of a tank
+      R(ctx, '#5e4630', bx + 4, 48 + d, 36, 26); R(ctx, TH.sky[0], bx + 7, 51 + d, 30, 20); R(ctx, '#7a9bb3', bx + 7, 66 + d, 30, 5);
+      R(ctx, C.teal, bx + 12, 58 + d, 14, 9); R(ctx, C.navy, bx + 12, 57 + d, 14, 2);
+    } else {   // clock and an exit sign
+      circle(bx + 20, 58 + d, 8, wl); circle(bx + 20, 58 + d, 7, '#ffffff'); R(ctx, C.deep, bx + 20, 52 + d, 1, 6); R(ctx, C.deep, bx + 20, 58 + d, 4, 1);
+      R(ctx, '#2f8f5b', bx + 8, 78 + d, 26, 9); R(ctx, '#ffffff', bx + 11, 80 + d, 3, 5); R(ctx, '#ffffff', bx + 16, 82 + d, 14, 1);
+    }
+  }
+  // ceiling with fluorescent lights
+  R(ctx, '#d7d1c5', x0, top, W, 12); R(ctx, '#b9ad98', x0, top + 12, W, 1);
+  const lo = Math.round(camX) % 96;
+  for (let lx = -lo; lx < W; lx += 96) { R(ctx, 'rgba(255,250,220,0.35)', lx - 4, top + 13, 38, 5); R(ctx, '#fffbe8', lx, top + 12, 30, 3); }
+  ctx.restore();
+}
+// Front door of the admin building with a canopy and an ADMIN sign
+function drawAdminEntrance() {
+  const x = S.admin * TS, g = GY;
+  if (x < camX - 60 || x > camX + W + 60) return;
+  const wt = S.roof ? S.roof * TS : 0;
+  R(ctx, '#a39a8f', x - 8, wt, 10, g - 46 - wt); R(ctx, '#c9c1b5', x - 6, wt, 6, g - 46 - wt);   // outer wall
+  R(ctx, C.navy, x - 8, g - 46, 10, 3); R(ctx, C.navy, x - 8, g - 46, 2, 46); R(ctx, C.navy, x, g - 46, 2, 46);   // door frame
+  R(ctx, 'rgba(207,224,240,0.7)', x - 6, g - 43, 2, 43);   // glass door slid open
+  R(ctx, C.navy, x - 34, g - 50, 36, 4); R(ctx, C.sky, x - 34, g - 47, 36, 1);   // canopy
+  R(ctx, C.navy, x - 36, g - 66, 38, 14); R(ctx, '#ffffff', x - 35, g - 65, 36, 12);
+  drawWord('ADMIN', x - 32, g - 62, 1, C.navy);
+  R(ctx, C.dgrey, x - 30, g - 52, 1, 2); R(ctx, C.dgrey, x - 4, g - 52, 1, 2);
+}
+// Office furniture standing along the admin building floor (background only, not solid)
+function drawOfficeProp(d) {
+  const x = d.tx * TS, g = GY;
+  if (d.kind === 'desk') {
+    R(ctx, C.navy, x - 6, g - 20, 3, 11); R(ctx, C.navy, x - 6, g - 10, 10, 3); R(ctx, C.dgrey, x - 2, g - 7, 2, 6); R(ctx, C.dgrey, x - 6, g - 1, 10, 1);
+    R(ctx, '#8a6a4a', x, g - 14, 30, 3); R(ctx, '#a58560', x, g - 14, 30, 1); R(ctx, '#6e5238', x + 4, g - 11, 22, 5);
+    R(ctx, C.dgrey, x + 2, g - 11, 2, 11); R(ctx, C.dgrey, x + 26, g - 11, 2, 11);
+    R(ctx, C.deep, x + 9, g - 26, 14, 10); R(ctx, (tick >> 6) % 2 ? C.light : '#9fe0f5', x + 10, g - 25, 12, 8); R(ctx, C.dgrey, x + 15, g - 16, 2, 2);
+  } else if (d.kind === 'plant') {
+    circle(x + 9, g - 16, 6, '#2f8f5b'); circle(x + 5, g - 20, 4, '#49b07a'); circle(x + 13, g - 21, 4, '#3a9e68');
+    R(ctx, '#c8501e', x + 4, g - 10, 10, 10); R(ctx, '#a03e16', x + 4, g - 10, 10, 2);
+  } else if (d.kind === 'cooler') {
+    R(ctx, C.lgrey, x + 3, g - 22, 10, 22); R(ctx, C.dgrey, x + 3, g - 22, 10, 1);
+    R(ctx, 'rgba(127,214,242,0.85)', x + 4, g - 34, 8, 12); R(ctx, C.sky, x + 6, g - 36, 4, 2);
+    R(ctx, C.navy, x + 5, g - 17, 2, 2); R(ctx, '#c8501e', x + 9, g - 17, 2, 2);
+  } else if (d.kind === 'printer') {
+    R(ctx, C.dgrey, x + 2, g - 12, 20, 12); R(ctx, C.grey, x + 3, g - 11, 18, 10);
+    R(ctx, '#e6eaec', x, g - 20, 24, 8); R(ctx, C.dgrey, x + 2, g - 14, 20, 1); R(ctx, '#ffffff', x + 5, g - 23, 14, 3); R(ctx, C.sky, x + 19, g - 18, 2, 1);
+  } else {   // filing cabinet
+    R(ctx, '#6e777f', x, g - 29, 18, 29); R(ctx, '#9aa3ab', x + 1, g - 28, 16, 28);
+    for (const y of [g - 19, g - 10]) R(ctx, '#6e777f', x + 1, y, 16, 1);
+    for (const y of [g - 24, g - 15, g - 6]) R(ctx, C.deep, x + 7, y, 4, 1);
+  }
+}
+// Lift at the end of the admin building (replaces the fuel station there)
+function drawLift(g, X) {
+  const lx = X(5) - 8, open = finish && finish.phase === 'walk' ? Math.min(14, Math.max(0, (player.x - X(1)) / 4)) : 0;
+  R(ctx, '#b8b0a8', lx - 6, g - 52, 44, 52); R(ctx, '#8c827a', lx - 6, g - 52, 44, 2); R(ctx, '#8c827a', lx - 6, g - 52, 2, 52); R(ctx, '#8c827a', lx + 36, g - 52, 2, 52);
+  R(ctx, C.deep, lx + 6, g - 62, 20, 8); R(ctx, '#ffc72c', lx + 15, g - 60, 2, 4); R(ctx, '#ffc72c', lx + 14, g - 59, 4, 1);
+  R(ctx, '#2b2f33', lx, g - 44, 32, 44);
+  R(ctx, '#a9b3bb', lx, g - 44, 16 - open, 44); R(ctx, '#a9b3bb', lx + 16 + open, g - 44, 16 - open, 44);
+  R(ctx, '#d5dbe0', lx + 2, g - 42, 2, 40); R(ctx, '#d5dbe0', lx + 18 + open, g - 42, 2, 40);
+  R(ctx, C.deep, lx + 40, g - 28, 5, 9); R(ctx, '#ffc72c', lx + 41, g - 26, 3, 2); R(ctx, '#ffc72c', lx + 41, g - 22, 3, 2);
+}
+function drawNear(d) {
+  const x = d.tx * TS, g = GY;
+  if (d.kind === 'bush') {
+    for (let i = 0; i < d.s + 1; i++) { ctx.fillStyle = C.teal; ctx.beginPath(); ctx.ellipse(x + i * 12, g - 6, 10, 9, 0, Math.PI, 0); ctx.fill(); }
+    for (let i = 0; i < d.s + 1; i++) R(ctx, C.sky, x + i * 12 - 4, g - 12, 3, 2);
+  } else if (d.kind === 'tree') { // gum tree
+    R(ctx, C.lgrey, x + 6, g - 38, 4, 38); R(ctx, C.lgrey, x + 9, g - 30, 6, 3); R(ctx, C.lgrey, x + 1, g - 26, 6, 3);
+    ctx.fillStyle = C.teal;
+    for (const [dx, dy, rx, ry] of [[8, -44, 14, 8], [-2, -36, 9, 6], [18, -34, 9, 6]]) { ctx.beginPath(); ctx.ellipse(x + dx, g + dy, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); }
+    R(ctx, '#1a7fac', x + 2, g - 48, 8, 2);
+  } else if (d.kind === 'drums') {
+    for (let i = 0; i < Math.min(3, d.s + 1); i++) {
+      const bx = x + i * 11, by = i === 2 ? g - 28 : g - 14, bxx = i === 2 ? x + 5 : bx;
+      R(ctx, C.deep, bxx, by, 10, 14); R(ctx, C.navy, bxx + 1, by + 1, 8, 12); R(ctx, C.sky, bxx + 1, by + 3, 8, 1); R(ctx, C.sky, bxx + 1, by + 9, 8, 1); R(ctx, C.teal, bxx + 2, by + 1, 2, 12);
+    }
+  } else if (d.kind === 'valve') { // ground-level manifold with a hand wheel
+    R(ctx, C.deep, x, g - 11, 30, 6); R(ctx, C.grey, x, g - 10, 30, 4); R(ctx, C.lgrey, x, g - 10, 30, 1);
+    R(ctx, C.deep, x + 3, g - 5, 3, 5); R(ctx, C.deep, x + 24, g - 5, 3, 5);
+    R(ctx, C.deep, x + 13, g - 18, 3, 8); R(ctx, C.sky, x + 8, g - 20, 13, 2); R(ctx, C.sky, x + 13, g - 23, 3, 8);
+  } else if (d.kind === 'bollard') {
+    R(ctx, C.deep, x + 2, g - 9, 8, 9); R(ctx, C.grey, x + 3, g - 8, 6, 8); R(ctx, C.deep, x, g - 11, 12, 3); R(ctx, C.lgrey, x + 1, g - 10, 10, 1);
+  } else if (d.kind === 'lamp') {
+    R(ctx, C.deep, x + 3, g - 44, 3, 44); R(ctx, C.deep, x + 3, g - 44, 12, 2); R(ctx, C.lgrey, x + 11, g - 43, 5, 3);
+    if (TH.lights) { ctx.fillStyle = 'rgba(255,240,190,0.18)'; ctx.beginPath(); ctx.moveTo(x + 11, g - 40); ctx.lineTo(x + 16, g - 40); ctx.lineTo(x + 28, g); ctx.lineTo(x - 1, g); ctx.fill(); R(ctx, '#fff6c8', x + 12, g - 40, 3, 1); }
+  }
+}
+
+// ---------- smoko hut + worker ----------
+function poly(pts, c) { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const p of pts.slice(1)) ctx.lineTo(p[0], p[1]); ctx.fill(); }
+function drawHut(x, g) {
+  const T1 = '#a58560', T2 = '#8a6a4a', T3 = '#6e5238', T4 = '#4a3424';
+  R(ctx, T3, x + 1, g - 27, 38, 27);                                        // back wall
+  for (let i = 0; i < 38; i += 4) R(ctx, T4, x + 1 + i, g - 27, 1, 27);
+  R(ctx, T4, x + 5, g - 13, 26, 3); R(ctx, T4, x + 7, g - 10, 2, 10); R(ctx, T4, x + 27, g - 10, 2, 10);   // bench
+  R(ctx, C.lgrey, x + 32, g - 14, 5, 6); R(ctx, C.dgrey, x + 32, g - 14, 5, 1);                           // ash bin
+  for (const px of [x, x + 18, x + 36]) { R(ctx, T4, px, g - 27, 4, 27); R(ctx, T1, px + 1, g - 27, 1, 27); }
+  R(ctx, T2, x, g - 8, 40, 8); for (let i = 0; i < 40; i += 5) R(ctx, T3, x + i, g - 8, 1, 8); R(ctx, T1, x, g - 9, 40, 2);
+  // hexagonal roof seen from the side: three facets meeting at a point
+  const ax = x + 20, ay = g - 50, e = g - 27;
+  poly([[x - 7, e], [x + 7, e], [ax, ay]], T3);
+  poly([[x + 7, e], [x + 33, e], [ax, ay]], T1);
+  poly([[x + 33, e], [x + 47, e], [ax, ay]], T2);
+  for (let k = 1; k < 5; k++) {
+    const yy = e - k * 4.5, t = (e - yy) / (e - ay), lx = x - 7 + (ax - (x - 7)) * t, rx = x + 47 + (ax - (x + 47)) * t;
+    R(ctx, T4, Math.round(lx), Math.round(yy), Math.round(rx - lx), 1);
+  }
+  R(ctx, T4, x - 8, e, 56, 3); R(ctx, T4, ax - 1, ay - 4, 2, 5); R(ctx, T1, ax - 1, ay - 5, 2, 1);
+}
+// ---------- last-stage ending: Danny ----------
+const dannyX = () => S.office * TS + 40;   // waiting in front of his office door
+// phase -> [next phase, frames at 60 fps]
+const FINALE_NEXT = { shake: ['talk1', 100], talk1: ['talk2', 270], talk2: ['talk3', 300], talk3: ['tally', 240] };
+const FINALE_LINES = {
+  talk1: ['Danny, AWU member', 'It took 18 months, but we achieved the un-achievable.'],
+  talk2: ['You', '35 hour week, no loss of pay and 10 sick days'],
+  talk3: ['You', 'Bring on the 18th of January'],
+};
+// playing as Danny, the operator is the one waiting at the office
+const finaleName = name => hero === 'danny' && name !== 'You' ? 'Operator' : name;
+function drawDanny() {
+  if (!S.finale) return;
+  const dx = dannyX(), dy = GY - 24, phase = finish && finish.phase, op = hero === 'danny';
+  ctx.drawImage(op ? HERO.big.stand[1] : DANNY[0], dx + (op ? 1 : 0), dy);
+  if (phase === 'walk' && (tick >> 4) % 2) { R(ctx, op ? '#ffc72c' : C.navy, dx - 1, dy + 6, 2, 5); R(ctx, '#e3b58f', dx - 1, dy + 4, 2, 2); }   // waving you over
+  if (phase === 'shake' && player) {
+    const p = player, bob = Math.round(Math.sin(finish.t * 0.35) * 1.5), hy = (p.big ? GY - 12 : GY - 9) + bob;
+    R(ctx, C.deep, p.x + 10, hy - 1, dx - p.x - 9, 4);
+    R(ctx, '#ffc72c', p.x + 10, hy, dx - p.x - 15, 2); R(ctx, C.navy, dx - 3, hy, 4, 2);
+    R(ctx, '#e3b58f', dx - 6, hy - 1, 4, 3);
+  }
+}
+
+// ty: the row Ebso stands on (raised ground), otherwise the main ground
+const npcGround = () => S.npc && S.npc.ty ? S.npc.ty * TS : GY;
+function npcBox() { const n = S.npc; return n && { x: n.tx * TS + 24, y: npcGround() - 24, w: 14, h: 24 }; }
+function drawWorker() {
+  const n = S.npc; if (!n) return;
+  drawHut(n.tx * TS, npcGround());
+  const b = npcBox(), nx = b.x, ny = b.y;
+  const faceRight = player && player.x > nx + 7;
+  ctx.drawImage(WORKER[faceRight ? 1 : 0], nx, ny);
+  const r = (px, py, w, h, c) => R(ctx, c, faceRight ? nx + 14 - px - w : nx + px, ny + py, w, h);
+  const up = (tick % 240) < 70;                               // takes a drag every few seconds
+  let tipX, tipY;
+  if (up) { r(0, 8, 2, 5, '#ffc72c'); r(1, 6, 2, 2, '#e3b58f'); r(-2, 6, 3, 1, '#ffffff'); r(-3, 6, 1, 1, (tick >> 3) % 2 ? '#ff7a33' : '#ffb15c'); tipY = ny + 6; }
+  else { r(0, 12, 2, 2, '#e3b58f'); r(-2, 12, 3, 1, '#ffffff'); r(-3, 12, 1, 1, '#c8501e'); tipY = ny + 12; }
+  tipX = faceRight ? nx + 14 + 3 : nx - 3;
+  for (let k = 0; k < 3; k++) {
+    const ph = (tick * 0.5 + k * 20) % 60;
+    circle(tipX + Math.sin((ph + k * 11) * 0.12) * 1.5, tipY - 2 - ph * 0.55, 1 + ph * 0.05, `rgba(225,228,230,${(0.6 * (1 - ph / 60)).toFixed(3)})`);
+  }
+}
+// who is talking right now, if anyone: { name, text, x, y } in world pixels (x = centre, y = top of head)
+function currentSpeech() {
+  if (!S || !player || paused) return null;
+  if (state === 'finish' && finish && S.finale && FINALE_LINES[finish.phase]) {
+    const [who, text] = FINALE_LINES[finish.phase], name = finaleName(who);
+    return name === 'You' ? { name, text, x: player.x + 6, y: player.y + player.h - (player.big ? 24 : 16) }
+                          : { name, text, x: dannyX() + 7, y: GY - 24 };
+  }
+  const b = S.npc && npcBox();
+  if (b && ['play', 'finish', 'dying'].includes(state) && Math.abs(player.x + player.w / 2 - (b.x + 7)) < 46 && Math.abs(player.y + player.h - npcGround()) < 40)
+    return { name: 'Operator Ebso', text: S.npc.say, x: b.x + 7, y: b.y };
+  return null;
+}
+let bubbleKey = null;
+function updateBubble() {
+  const sp = currentSpeech(), key = sp ? sp.name + '|' + sp.text : null;
+  if (key !== bubbleKey) {
+    bubbleKey = key;
+    if (sp) {
+      bubble.querySelector('b').textContent = sp.name; bubble.querySelector('span').textContent = sp.text;
+      bubble.style.display = 'block'; tone(520, 0.05, 'square', 0.03); tone(660, 0.05, 'square', 0.03, null, 0.07);
+    } else bubble.style.display = 'none';
+  }
+  if (sp) {
+    const sx = innerWidth / W, sy = innerHeight / H, bw = bubble.offsetWidth;
+    const x = Math.max(bw / 2 + 8, Math.min(innerWidth - bw / 2 - 8, (sp.x - camX) * sx));
+    bubble.style.left = x + 'px'; bubble.style.top = ((sp.y - 6) * sy) + 'px';
+  }
+}
+
+// ---------- drawing: world ----------
+function drawStationAndFinish() {
+  const g = GY, X = t => (ST + t) * TS;
+  if (S.admin) drawLift(g, X); else if (!S.finale) drawStation(g, X);
+  const ax = FINISH * TS;
+  for (const px of [ax + 4, ax + 48]) { R(ctx, C.deep, px - 1, 8 * TS, 6, g - 8 * TS); R(ctx, C.lgrey, px, 8 * TS, 4, g - 8 * TS); R(ctx, C.sky, px - 1, 8 * TS - 6, 6, 6); }
+  R(ctx, C.deep, ax + 2, 8 * TS, 54, 14);
+  for (let i = 0; i < 13; i++) for (let j = 0; j < 3; j++) R(ctx, (i + j) % 2 ? C.navy : C.white, ax + 3 + i * 4, 8 * TS + 1 + j * 4, 4, 4);
+}
+function drawStation(g, X) {
+  R(ctx, '#e9eef1', X(4), 9 * TS + 2, 96, g - (9 * TS + 2));
+  R(ctx, C.navy, X(4), 9 * TS + 2, 96, 6);
+  R(ctx, C.deep, X(5) + 4, g - 32, 22, 32); R(ctx, C.mid, X(5) + 6, g - 30, 18, 30); R(ctx, C.sky, X(5) + 20, g - 16, 2, 3);
+  R(ctx, TH.lights ? '#ffe9b0' : C.sky, X(7) + 2, g - 34, 34, 16); R(ctx, C.light, X(7) + 4, g - 32, 30, 3); R(ctx, C.deep, X(7) + 18, g - 34, 2, 16);
+  R(ctx, C.lgrey, X(1) + 6, 8 * TS + 10, 4, g - (8 * TS + 10)); R(ctx, C.lgrey, X(9) + 4, 8 * TS + 10, 4, g - (8 * TS + 10));
+  R(ctx, C.deep, X(2) + 3, g - 25, 14, 25); R(ctx, C.navy, X(2) + 4, g - 24, 12, 24); R(ctx, C.sky, X(2) + 6, g - 21, 8, 6);
+  R(ctx, C.white, X(2) + 7, g - 12, 6, 2); R(ctx, C.grey, X(2) + 17, g - 18, 3, 10);
+  R(ctx, C.deep, X(0), 8 * TS - 1, 11 * TS, 14); R(ctx, C.navy, X(0), 8 * TS, 11 * TS, 12);
+  R(ctx, C.sky, X(0), 8 * TS + 4, 11 * TS, 4); R(ctx, C.light, X(0), 8 * TS + 4, 11 * TS, 1);
+  for (let i = 0; i < 5; i++) R(ctx, (tick >> 4) % 5 === i ? C.white : C.pale, X(1) + 8 + i * 32, 8 * TS + 12, 10, 2);
+}
+// 5x7 pixel letters for signs
+const FONT57 = {
+  A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+  W: ['#...#', '#...#', '#...#', '#.#.#', '#.#.#', '##.##', '#...#'],
+  U: ['#...#', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+  D: ['####.', '#...#', '#...#', '#...#', '#...#', '#...#', '####.'],
+  M: ['#...#', '##.##', '#.#.#', '#.#.#', '#...#', '#...#', '#...#'],
+  I: ['.###.', '..#..', '..#..', '..#..', '..#..', '..#..', '.###.'],
+  N: ['#...#', '##..#', '#.#.#', '#.#.#', '#..##', '#...#', '#...#'],
+  B: ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.'],
+  G: ['.###.', '#...#', '#....', '#.###', '#...#', '#...#', '.###.'],
+  S: ['.####', '#....', '#....', '.###.', '....#', '....#', '####.'],
+  O: ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+  C: ['.###.', '#...#', '#....', '#....', '#....', '#...#', '.###.'],
+  E: ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
+  H: ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+  J: ['..###', '...#.', '...#.', '...#.', '...#.', '#..#.', '.##..'],
+  K: ['#...#', '#..#.', '#.#..', '##...', '#.#..', '#..#.', '#...#'],
+  P: ['####.', '#...#', '#...#', '####.', '#....', '#....', '#....'],
+  R: ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#'],
+  T: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..'],
+  L: ['#....', '#....', '#....', '#....', '#....', '#....', '#####'],
+};
+// draw a word at pixel scale s, with `gap` scaled pixels between letters
+function drawWord(word, x, y, s, col, gap = 1) {
+  [...word].forEach((ch, i) => (FONT57[ch] || []).forEach((row, j) => [...row].forEach((c, k) => {
+    if (c === '#') R(ctx, col, x + i * (5 + gap) * s + k * s, y + j * s, s, s);
+  })));
+}
+// Danny's office: white building, navy roof band, amber stripe and awning, glass door behind Danny. No words or logo.
+function drawOffice() {
+  const x0 = S.office * TS, g = GY, L = x0 - 16, Wd = 132, top = g - 100;
+  R(ctx, AWU.line, L - 1, top - 1, Wd + 2, g - top + 1);
+  R(ctx, '#ffffff', L, top, Wd, g - top);
+  R(ctx, AWU.navy, L - 3, top - 2, Wd + 6, 10); R(ctx, AWU.amber, L - 3, top + 8, Wd + 6, 3);
+  // sign board on the parapet with the letters AWU in plain pixel type
+  R(ctx, AWU.navy, x0 + 14, top - 24, 68, 22); R(ctx, '#ffffff', x0 + 17, top - 21, 62, 16);
+  R(ctx, AWU.amber, x0 + 20, top - 15, 5, 4); R(ctx, AWU.amber, x0 + 71, top - 15, 5, 4);
+  drawWord('AWU', x0 + 29, top - 20, 2, AWU.navy, 2);
+  R(ctx, AWU.navy, x0 + 26, top - 2, 2, 2); R(ctx, AWU.navy, x0 + 68, top - 2, 2, 2);
+  // upper-floor windows
+  for (let r = 0; r < 2; r++) for (let i = 0; i < 5; i++) {
+    const wx = L + 8 + i * 24, wy = top + 18 + r * 22;
+    R(ctx, AWU.navy, wx, wy, 18, 14); R(ctx, AWU.glass, wx + 1, wy + 1, 16, 12); R(ctx, '#ffffff', wx + 2, wy + 2, 5, 2); R(ctx, AWU.navy, wx + 8, wy + 1, 1, 12);
+  }
+  R(ctx, AWU.line, L, top + 62, Wd, 1);
+  // ground floor: glass door behind Danny, windows either side
+  const dx = x0 + 34;
+  R(ctx, AWU.navy, dx, g - 34, 28, 34); R(ctx, AWU.glass, dx + 2, g - 32, 11, 32); R(ctx, AWU.glass, dx + 15, g - 32, 11, 32);
+  R(ctx, '#ffffff', dx + 3, g - 30, 3, 10); R(ctx, '#ffffff', dx + 16, g - 30, 3, 10); R(ctx, AWU.navy, dx + 11, g - 18, 1, 6); R(ctx, AWU.navy, dx + 16, g - 18, 1, 6);
+  for (const wx of [L + 6, dx + 40]) { R(ctx, AWU.navy, wx, g - 30, 34, 20); R(ctx, AWU.glass, wx + 1, g - 29, 32, 18); R(ctx, '#ffffff', wx + 3, g - 27, 8, 2); }
+  // amber awning over the door
+  R(ctx, AWU.navy, dx - 8, g - 42, 44, 2);
+  for (let i = 0; i < 11; i++) R(ctx, i % 2 ? '#ffffff' : AWU.amber, dx - 8 + i * 4, g - 40, 4, 5);
+  // planters
+  for (const px of [L + 2, L + Wd - 16]) { R(ctx, AWU.navy, px, g - 8, 14, 8); R(ctx, '#2f8f5b', px + 1, g - 14, 12, 6); R(ctx, '#49b07a', px + 3, g - 15, 4, 2); }
+  R(ctx, AWU.line, dx - 2, g - 2, 32, 2);   // doorstep
+}
+// 0 before the arch, rising to 1 as the operator runs to Danny on the last stage
+function awuK() {
+  if (!S || !S.finale || !player || !S.office) return 0;
+  const a = FINISH * TS + 40, b = dannyX() - 20 - 100;
+  return Math.max(0, Math.min(1, (player.x - a) / (b - a)));
+}
+let awuSky = null;
+function drawAwuBackground(k) {
+  ctx.save(); ctx.globalAlpha = k;
+  if (!awuSky) { awuSky = ctx.createLinearGradient(0, 0, 0, H); awuSky.addColorStop(0, '#ffffff'); awuSky.addColorStop(0.6, '#f6f8fc'); awuSky.addColorStop(1, '#e9edf5'); }
+  ctx.fillStyle = awuSky; ctx.fillRect(0, 0, W, H);
+  // faint office skyline far away
+  let o = Math.round(camX * 0.2);
+  for (const e of DECO.city) { const x = e.x - o; if (x > -60 && x < W + 10) { R(ctx, '#e4e8f1', x, GY - 12 - e.h, e.w, e.h); R(ctx, '#dde3ee', x + e.w - 4, GY - 12 - e.h, 4, e.h); } }
+  // nearer white office blocks with navy windows and amber bands
+  o = Math.round(camX * 0.4);
+  for (const e of DECO.city2) {
+    const x = e.x - o, y = GY - 12 - e.h; if (x < -80 || x > W + 10) continue;
+    R(ctx, AWU.line, x - 1, y - 1, e.w + 2, e.h + 1); R(ctx, '#ffffff', x, y, e.w, e.h);
+    R(ctx, e.band ? AWU.amber : AWU.navy, x, y, e.w, 3);
+    for (let wy = y + 7; wy < GY - 18; wy += 9) for (let wx = x + 4; wx < x + e.w - 6; wx += 8) R(ctx, '#b9c6dc', wx, wy, 4, 5);
+  }
+  // white footpath with an amber kerb
+  R(ctx, '#ffffff', 0, GY - 12, W, 12); R(ctx, AWU.line, 0, GY - 12, W, 1); R(ctx, AWU.amber, 0, GY - 2, W, 2);
+  const o2 = Math.round(camX * 0.6);
+  for (let x = -(o2 % 20); x < W; x += 20) R(ctx, AWU.line, x, GY - 11, 1, 9);
+  R(ctx, AWU.mist, 0, GY, W, H - GY);
+  ctx.restore();
+}
+const isPipe = (tx, ty) => ty >= 0 && ty < ROWS && tx >= 0 && tx < LW && PIPEISH.has(level[ty][tx]);
+function drawPipe(c, tx, ty, x, y) {
+  if (c === 'i') { R(ctx, C.deep, x + 6, y, 4, 16); R(ctx, C.dgrey, x + 7, y, 2, 16); if (ty % 2 === 0) R(ctx, C.deep, x + 3, y + 2, 10, 2); return; }
+  if (c === '=') {
+    R(ctx, C.deep, x, y + 1, 16, 13); R(ctx, C.grey, x, y + 2, 16, 11); R(ctx, C.lgrey, x, y + 3, 16, 2); R(ctx, C.dgrey, x, y + 10, 16, 3);
+    if (!isPipe(tx - 1, ty)) { R(ctx, C.deep, x, y, 4, 15); R(ctx, C.sky, x + 1, y + 1, 2, 13); }
+    if (!isPipe(tx + 1, ty)) { R(ctx, C.deep, x + 12, y, 4, 15); R(ctx, C.sky, x + 13, y + 1, 2, 13); }
+    if (tx % 3 === 0 && isPipe(tx - 1, ty) && isPipe(tx + 1, ty)) { R(ctx, C.navy, x + 6, y + 1, 3, 13); R(ctx, C.sky, x + 7, y + 2, 1, 11); }
+    if (!isPipe(tx, ty + 1) && level[ty + 1] && level[ty + 1][tx] === '.' && !S.gaps.some(() => false) && tx % 4 === 1 && STAGE === 2) {
+      R(ctx, C.deep, x + 7, y - 40, 1, 41);      // hanging cable on the jetty
+    }
+  } else if (c === '|') {
+    R(ctx, C.deep, x + 2, y, 12, 16); R(ctx, C.grey, x + 3, y, 10, 16); R(ctx, C.lgrey, x + 4, y, 2, 16); R(ctx, C.dgrey, x + 10, y, 3, 16);
+    if (!isPipe(tx, ty - 1)) { R(ctx, C.deep, x + 1, y, 14, 4); R(ctx, C.sky, x + 2, y + 1, 12, 2); }
+    if ((tx + ty) % 3 === 0 && isPipe(tx, ty - 1)) { R(ctx, C.navy, x + 7, y + 4, 2, 7); R(ctx, C.sky, x + 4, y + 6, 8, 2); }
+  } else if (c === '+') {
+    R(ctx, C.deep, x + 1, y, 14, 15); R(ctx, C.navy, x + 2, y + 1, 12, 13); R(ctx, C.sky, x + 3, y + 2, 10, 2); R(ctx, C.light, x + 3, y + 2, 3, 1);
+  }
+}
+// side pipe in the oil room wall: flange and dark mouth facing left, body running into the wall
+function drawSidePipe(c, ty, x, y) {
+  const top = level[ty - 1][x / TS] !== c;
+  R(ctx, C.deep, x, y, 16, 16);
+  if (c === 'M') {
+    R(ctx, C.grey, x + 7, y + (top ? 1 : 0), 9, 15); R(ctx, top ? C.lgrey : C.dgrey, x + 7, y + (top ? 3 : 10), 9, 3);
+    R(ctx, C.sky, x + 1, y + (top ? 1 : 0), 5, top ? 15 : 15); R(ctx, C.light, x + 1, y + (top ? 1 : 0), 1, 15);
+    R(ctx, '#020b16', x + 3, y + (top ? 5 : 0), 2, top ? 11 : 11);
+    R(ctx, C.navy, x + 2, y + (top ? 3 : 12), 2, 2);
+  } else {
+    R(ctx, C.grey, x, y + (top ? 1 : 0), 16, 15); R(ctx, top ? C.lgrey : C.dgrey, x, y + (top ? 3 : 10), 16, 3);
+    if (!top) for (let i = 0; i < 16; i++) R(ctx, ((i >> 2) % 2) ? C.navy : '#ffc72c', x + i, y + 3, 1, 3);
+  }
+}
+// the underground oil room: dark brick tunnel with pipes along the back wall and hanging lamps
+function drawUnder() {
+  const L = S.room.x0 * TS, Rr = L + S.room.w * TS;
+  ctx.fillStyle = '#020b16'; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.translate(-Math.round(camX) + (shake > 0 ? ((tick * 7) % 5) - 2 : 0), 0);
+  ctx.beginPath(); ctx.rect(L, 0, Rr - L, H); ctx.clip();
+  R(ctx, '#071a2d', L, 0, Rr - L, H);
+  for (let y = 16; y < GY; y += 12) for (let x = L + ((y / 12) % 2) * 12; x < Rr; x += 24) R(ctx, '#0b2440', x, y, 22, 10);
+  for (const [py, c1, c2] of [[44, '#163a5a', '#24557f'], [150, '#3a2a1c', '#5a4330']]) {   // a water main and an oil line
+    R(ctx, '#020b16', L, py - 1, Rr - L, 12); R(ctx, c1, L, py, Rr - L, 10); R(ctx, c2, L, py + 2, Rr - L, 2);
+    for (let x = L + 40; x < Rr; x += 96) { R(ctx, '#020b16', x, py - 3, 6, 16); R(ctx, c2, x + 1, py - 2, 4, 14); }
+  }
+  for (let x = L + 72; x < Rr - 40; x += 128) {   // hanging lamps
+    R(ctx, '#020b16', x + 5, 16, 1, 18); R(ctx, C.deep, x, 34, 11, 5); R(ctx, '#ffe9b0', x + 2, 39, 7, 2);
+    ctx.fillStyle = 'rgba(255,233,176,0.07)'; ctx.beginPath(); ctx.moveTo(x + 2, 41); ctx.lineTo(x - 30, GY); ctx.lineTo(x + 41, GY); ctx.lineTo(x + 9, 41); ctx.fill();
+  }
+  for (const e of ents) if (e.rise > 0) drawEnt(e);   // rises out from behind the block
+  drawTiles();
+  for (const e of ents) if (e.active && !(e.rise > 0)) drawEnt(e);
+  for (const p of parts) {
+    if (p.sparkle) { const c = (p.t >> 2) % 2 ? '#ffffff' : '#ffc72c'; R(ctx, c, Math.round(p.x) - 1, Math.round(p.y), 3, 1); R(ctx, c, Math.round(p.x), Math.round(p.y) - 1, 1, 3); }
+    else if (p.confetti === undefined && !p.dust && !p.oil) { R(ctx, C.deep, Math.round(p.x) - 1, Math.round(p.y) - 1, 7, 7); R(ctx, C.grey, Math.round(p.x), Math.round(p.y), 5, 5); }
+  }
+  for (const p of pops) { if (p.kind === 'coin') ctx.drawImage(SPARK_BLACK, Math.round(p.x), Math.round(p.y)); else drawNum(p.text, Math.round(p.x), Math.round(p.y)); }
+  drawPlayer();
+  ctx.restore();
+  drawHatBanner();
+  drawWarpFade();
+}
+function drawTiles() {
+  const x0 = Math.max(0, Math.floor(camX / TS)), x1 = Math.min(LW - 1, x0 + Math.ceil(W / TS) + 1);
+  const qf = [0, 0, 0, 1, 2, 1][(tick >> 3) % 6], k = awuK();
+  for (let ty = 0; ty < ROWS; ty++) for (let tx = x0; tx <= x1; tx++) {
+    const c = level[ty][tx]; if (c === '.' || c === 'I') continue;   // hidden blocks stay invisible until hit
+    const x = tx * TS; let y = ty * TS;
+    if (c === 'A') {   // gold hard hat; one already found on an earlier run shows faintly
+      const got = (hatMask[STAGE] >> (hatIndex.get(tx + ',' + ty) ?? 9)) & 1, bob = Math.round(Math.sin(tick * 0.07 + tx) * 1.5);
+      if (got) ctx.globalAlpha = 0.4;
+      else if ((tick + tx * 7) % 50 < 6) R(ctx, '#ffffff', x + 3 + ((tick >> 1) % 3) * 3, y + 5 + bob, 1, 1);
+      ctx.drawImage(HAT, x + 1, y + 6 + bob); ctx.globalAlpha = 1;
+      continue;
+    }
+    if (c === 'C') {
+      const bob = Math.round(Math.sin(tick * 0.08 + tx * 0.7) * 1.5);
+      if (tx >= MW) { circle(x + 8, y + 8 + bob, 7, 'rgba(255,233,176,0.16)'); ctx.drawImage(SPARK_BLACK, x + 3, y + 2 + bob); }   // oil drips underground
+      else ctx.drawImage(SPARK, x + 3, y + 2 + bob);
+      continue;
+    }
+    if (c === 'M' || c === 'N') { drawSidePipe(c, ty, x, y); continue; }
+    if (c === 'K') { ctx.drawImage(TILE.K, x, y); if (ty > 0 && !SOLID.has(level[ty - 1][tx])) { R(ctx, C.teal, x, y, 16, 2); R(ctx, C.sky, x, y, 16, 1); } continue; }
+    if (c === '=' || c === '|' || c === '+' || c === 'i') { drawPipe(c, tx, ty, x, y); continue; }
+    if (c === 'X') {
+      ctx.drawImage(GATE_TILE, x, y);
+      if (level[ty - 1][tx] !== 'X') {   // cap with a flashing amber beacon
+        R(ctx, C.deep, x - 1, y - 3, 18, 4); R(ctx, C.lgrey, x, y - 2, 16, 2);
+        R(ctx, C.deep, x + 4, y - 9, 8, 6); R(ctx, (tick >> 4) % 2 ? '#ffb020' : '#7a4a00', x + 5, y - 8, 6, 5);
+      }
+      continue;
+    }
+    const b = bumps.get(tx + ',' + ty); if (b) y -= Math.round(Math.sin((10 - b) / 10 * Math.PI) * 5);
+    let img = (c === 'Q' || c === 'P' || c === 'Z') ? TILE.Q[qf] : TILE[c];   // Z: a Special Star hides in a normal-looking cell
+    if (TH.water && c === 'G') img = TILE.deck; else if (TH.water && c === 'g') img = TILE.pylon;
+    if (S.admin && tx >= S.admin) { if (c === 'G') img = TILE.Gadm; else if (c === 'g') img = TILE.gadm; else if (SHELF[c]) img = SHELF[c][ty % 2]; }
+    if (img) ctx.drawImage(img, x, y);
+    if (k > 0 && (c === 'G' || c === 'g')) { ctx.globalAlpha = k; ctx.drawImage(c === 'G' ? TILE.Gawu : TILE.gawu, x, y); ctx.globalAlpha = 1; }
+  }
+}
+function drawVents() {
+  for (const v of vents) {
+    const x = v.tx * TS, y = v.y;
+    if (x < camX - 20 || x > camX + W + 20) continue;
+    R(ctx, C.deep, x + 2, y - 3, 12, 3); R(ctx, C.grey, x + 3, y - 2, 10, 1);
+    for (let i = 0; i < 4; i++) R(ctx, C.deep, x + 4 + i * 3, y - 2, 1, 2);
+    const ph = v.ph || 0;
+    if (v.on) {
+      for (let k = 0; k < 7; k++) {
+        const rise = (ph * 1.6 + k * 7) % 46;
+        circle(x + 8 + Math.sin(k * 1.7 + ph * 0.2) * 2.5, y - 4 - rise, 3 + rise * 0.09, `rgba(${TH.steam},${(0.9 - rise / 70).toFixed(3)})`);
+      }
+    } else if (ph > 140) {
+      for (let k = 0; k < 2; k++) circle(x + 6 + k * 4, y - 5 - ((ph + k * 9) % 8), 2, `rgba(${TH.steam},0.6)`);
+    }
+  }
+}
+function drawEnt(e) {
+  const x = Math.round(e.x), y = Math.round(e.y);
+  if (e.type === 'power') { ctx.drawImage(BATTERY, x, y); return; }
+  if (e.type === 'star') { ctx.drawImage(STAR[(tick >> 2) % STAR.length], x, y); return; }   // flashes as it bounces
+  if (e.type === 'drum') {   // navy oil drum on its side, end-on: it rolls, so the bung and the oil streak turn with it
+    if (e.squash) {          // dented flat
+      R(ctx, C.deep, x - 1, y + e.h - 7, 16, 7); R(ctx, C.navy, x, y + e.h - 6, 14, 5); R(ctx, C.sky, x, y + e.h - 5, 14, 1);
+      R(ctx, '#16181b', x - 4, y + e.h - 1, 22, 1); return;
+    }
+    const cx = x + 7 + (e.wait > 0 ? Math.round(Math.sin(tick * 0.9)) : 0), cy = y + 7, a = e.dead ? tick * 0.3 : e.roll;
+    circle(cx, cy, 7.5, C.deep); circle(cx, cy, 6.5, C.navy); circle(cx, cy, 4.6, C.sky); circle(cx, cy, 3.6, C.navy);
+    for (const [k, col, r] of [[0, '#ffc72c', 4.6], [Math.PI, '#16181b', 3]]) R(ctx, col, Math.round(cx + Math.cos(a + k) * r) - 1, Math.round(cy + Math.sin(a + k) * r) - 1, 3, 3);
+    R(ctx, C.light, Math.round(cx - 3), cy - 5, 2, 1);
+    return;
+  }
+  if (e.type === 'paper') {  // a printed sheet fluttering along the floor; crumples when stomped
+    if (e.squash) { circle(x + 6, y + e.h - 3, 3.5, C.deep); circle(x + 6, y + e.h - 3, 2.5, '#ffffff'); return; }
+    const fl = (e.anim >> 3) % 2;
+    R(ctx, C.deep, x, y + fl, 12, 8 - fl); R(ctx, '#ffffff', x + 1, y + 1 + fl, 10, 6 - fl);
+    R(ctx, C.lgrey, x + 2, y + 2 + fl, 7, 1); R(ctx, C.lgrey, x + 2, y + 4 + fl, 5, 1); if (!fl) R(ctx, C.lgrey, x + 2, y + 6, 6, 1);
+    return;
+  }
+  if (e.squash) { ctx.drawImage(SMOG_FLAT, x - 1, y + e.h - 6); return; }
+  if (e.dead) { ctx.save(); ctx.translate(x + 7, y + 7); ctx.scale(1, -1); ctx.drawImage(SMOG[0], -8, -7); ctx.restore(); return; }
+  ctx.drawImage(SMOG[(e.anim >> 3) % 2], x - 1, y);
+}
+// the Jammed Copier: a grey office copier on castors, lid flapping, red jam light blinking, an annoyed little screen
+function drawCopier(b) {
+  const jit = b.ph === 'dead' ? ((tick >> 1) % 3) - 1 : 0, f = b.face;
+  const x = Math.round(b.x) + jit, y = Math.round(b.y), flash = b.flash > 0 && (tick >> 2) % 2;
+  const body = flash ? '#ffffff' : '#d9dde0', shade = flash ? '#ffffff' : '#a9b1b8';
+  const lid = b.ph === 'print' ? Math.min(4, b.t >> 2) * ((b.t >> 3) % 2 ? 1 : 0.5) : b.ph === 'hurt' ? 3 : 0;
+  for (const cx of [x + 3, x + 22]) { R(ctx, C.deep, cx, y + 23, 5, 4); R(ctx, C.dgrey, cx + 1, y + 24, 3, 2); }   // castors
+  R(ctx, C.deep, x - 1, y + 7, 32, 17); R(ctx, body, x, y + 8, 30, 15); R(ctx, shade, x, y + 19, 30, 4);
+  for (const dy of [14, 19]) { R(ctx, C.dgrey, x + 3, y + dy, 24, 1); R(ctx, C.deep, x + 12, y + dy + 2, 6, 1); }   // paper drawers
+  R(ctx, C.deep, x - 1, Math.round(y + 3 - lid), 32, 5); R(ctx, '#6e777f', x, Math.round(y + 4 - lid), 30, 3); R(ctx, '#9fe0f5', x + 3, Math.round(y + 4 - lid), 10, 1);
+  if (lid) R(ctx, '#fffbe8', x + 2, y + 6, 26, 2);   // scanner light under the lid
+  // control panel at the back with the jam light, screen at the front
+  const px = f > 0 ? x + 2 : x + 20, ex = f > 0 ? x + 18 : x + 2;
+  R(ctx, C.deep, px, y + 9, 8, 4); R(ctx, (tick >> 3) % 2 || b.ph === 'hurt' ? '#ff4b3a' : '#7a1a14', px + 1, y + 10, 2, 2); R(ctx, '#3ddc84', px + 5, y + 10, 2, 2);
+  R(ctx, C.deep, ex, y + 8, 10, 6); R(ctx, b.ph === 'hurt' ? '#ffb3a8' : '#9fe0f5', ex + 1, y + 9, 8, 4);
+  R(ctx, C.deep, ex + 2, y + 11, 2, 1); R(ctx, C.deep, ex + 6, y + 11, 2, 1);
+  R(ctx, C.deep, ex + (f > 0 ? 2 : 1), y + 10, 2, 1); R(ctx, C.deep, ex + (f > 0 ? 5 : 6), y + 10, 2, 1);
+  // output tray with a sheet sticking out on the side it faces
+  const tx = f > 0 ? x + 30 : x - 8;
+  R(ctx, C.deep, tx, y + 13, 8, 2); R(ctx, '#ffffff', tx + (f > 0 ? 0 : 1), y + 11, 7, 2);
+  if (b.ph === 'hurt' || b.ph === 'dead') for (let k = 0; k < 2; k++) {   // smoke from the jam
+    const ph = (tick * 0.8 + k * 20) % 40;
+    circle(x + 15 + Math.sin((tick + k * 30) * 0.1) * 3, y - ph * 0.7, 2 + ph * 0.1, `rgba(90,86,82,${(0.6 * (1 - ph / 40)).toFixed(3)})`);
+  }
+}
+function drawBoss() {
+  const b = boss; if (!b || b.done) return;
+  if (b.kind === 'copier') { drawCopier(b); return; }
+  const sq = b.ph === 'crouch' ? Math.min(6, b.t >> 2) : 0;
+  const jit = b.ph === 'dead' ? ((tick >> 1) % 3) - 1 : 0;
+  const x = Math.round(b.x) - 3 + jit, y = Math.round(b.y) - 2 + sq;
+  // two little smokestacks on its head, puffing soot
+  for (const [ox, h] of [[12, 12], [29, 9]]) {
+    R(ctx, C.deep, x + ox, y - h + 4, 8, h); R(ctx, '#b5473a', x + ox + 1, y - h + 5, 6, h - 2);
+    R(ctx, '#e6eaec', x + ox + 1, y - h + 7, 6, 2); R(ctx, C.deep, x + ox - 1, y - h + 3, 10, 2);
+    for (let k = 0; k < 3; k++) {
+      const ph = (tick * 0.7 + k * 13 + ox) % 40;
+      circle(x + ox + 4 + Math.sin((tick + k * 20) * 0.08) * 2, y - h - ph * 0.6, 2 + ph * 0.08, `rgba(70,64,60,${(0.7 * (1 - ph / 40)).toFixed(3)})`);
+    }
+  }
+  const img = b.flash > 0 && (tick >> 2) % 2 ? BOSS_FLASH : BOSS[(b.anim >> 4) % 2];
+  ctx.drawImage(img, x, y, 48, 42 - sq);
+}
+function drawBossBar() {
+  const b = boss; if (!b || b.done) return;
+  const name = bossName(), nw = name.length * 6 - 1;
+  const cx = Math.round(W / 2), wd = Math.max(nw + 14, b.max * 14 + 12);
+  R(ctx, 'rgba(9,39,69,.82)', cx - wd / 2, 34, wd, 22); R(ctx, '#ffc72c', cx - wd / 2, 34, wd, 1);
+  drawWord(name, cx - (nw >> 1), 37, 1, '#ffffff');
+  for (let i = 0; i < b.max; i++) {
+    const px = cx - b.max * 7 + i * 14 + 2;
+    R(ctx, C.deep, px - 1, 46, 12, 7); R(ctx, i < b.hp ? '#ff6b4a' : C.dgrey, px, 47, 10, 5);
+  }
+  if (b.banner > 0 && (b.banner > 40 || (b.banner >> 3) % 2)) {   // big warning as it drops in
+    const s = W >= name.length * 18 + 20 ? 3 : 2, tw = name.length * 6 * s - s;
+    drawWord(name, cx - (tw >> 1) + 2, 84 + 2, s, C.deep);
+    drawWord(name, cx - (tw >> 1), 84, s, '#ffc72c');
+  }
+}
+function drawPlayer() {
+  const p = player; if (!p.show) return;
+  if (p.inv > 0 && (tick >> 2) % 2 && state === 'play') return;
+  let big = p.big;
+  if (p.grow) big = (Math.abs(p.grow) >> 2) % 2 ? !p.big : p.big;
+  let f = 'stand';
+  if (state === 'dying' || !p.onGround) f = 'jump';
+  else if (p.skid) f = 'stand';
+  else if (Math.abs(p.vx) > 0.1) f = (Math.floor(p.anim) % 2) ? 'walk1' : 'walk2';
+  // star power: cycle the colours fast, slowing down in the last two seconds as it wears off
+  const base = hero === 'danny' ? DHERO : HERO, stars = hero === 'danny' ? DHERO_STAR : HERO_STAR;
+  const set = p.star > 0 ? (p.star > 120 || (tick >> 3) % 2 ? stars[(tick >> (p.star > 120 ? 2 : 3)) % stars.length] : base) : base;
+  const img = (big ? set.big : set.small)[f][p.face < 0 ? 1 : 0];
+  if (state === 'warp' && warp) {   // only the part of the operator that is outside the pipe shows
+    if (warp.ph === 'dark') return;
+    ctx.save(); ctx.beginPath();
+    if (warp.clipY != null) ctx.rect(camX - 64, -64, W + 128, warp.clipY + 64);
+    else ctx.rect(camX - 64, -64, warp.clipX - camX + 64, H + 128);
+    ctx.clip(); ctx.drawImage(img, Math.round(p.x - 0.5), Math.round(p.y + p.h - img.height)); ctx.restore();
+    return;
+  }
+  ctx.drawImage(img, Math.round(p.x - 0.5), Math.round(p.y + p.h - img.height));
+}
+// checkpoint: a pipe leaking oil at the joint, with a red hand wheel. Walking past spins it shut and the lamp goes green.
+function drawValve() {
+  const x = CHECK_X * TS, g = valveY;
+  if (x < camX - 70 || x > camX + W + 40) return;
+  const shut = valveT > 0, a = Math.min(valveT, 45) * 0.3;
+  if (!shut || valveT < 30) {   // the leak (it dies away as the wheel turns)
+    const k = shut ? 1 - valveT / 30 : 1;
+    ctx.fillStyle = `rgba(22,24,27,${(0.75 * k).toFixed(3)})`; ctx.beginPath(); ctx.ellipse(x - 20, g - 1, 10, 2, 0, 0, Math.PI * 2); ctx.fill();
+    for (let i = 0; i < 8; i++) {
+      const t = ((tick * 1.6 + i * 7) % 56) / 56, px = x - 7 - t * 24, py = g - 13 - 12 * t + 22 * t * t;
+      if (Math.random() < k + 0.1) R(ctx, '#16181b', Math.round(px), Math.round(py), 3, 3);
+    }
+    circle(x - 8, g - 14, 4 * k + 1, `rgba(${TH.steam},${(0.35 * k).toFixed(3)})`);
+  } else { ctx.fillStyle = 'rgba(22,24,27,0.4)'; ctx.beginPath(); ctx.ellipse(x - 20, g - 1, 7, 1.5, 0, 0, Math.PI * 2); ctx.fill(); }
+  R(ctx, C.deep, x - 26, g - 11, 30, 9); R(ctx, C.grey, x - 26, g - 10, 30, 7); R(ctx, C.lgrey, x - 26, g - 10, 30, 2); R(ctx, C.dgrey, x - 26, g - 5, 30, 2);
+  R(ctx, C.deep, x - 9, g - 13, 4, 13); R(ctx, C.sky, x - 8, g - 12, 2, 11);              // flanged joint
+  R(ctx, C.deep, x + 2, g - 15, 12, 15); R(ctx, C.navy, x + 3, g - 14, 10, 13); R(ctx, C.sky, x + 3, g - 14, 10, 2);   // valve body
+  R(ctx, C.deep, x + 7, g - 27, 2, 12);                                                    // stem
+  const cx = x + 8, cy = g - 28;                                                           // hand wheel
+  ctx.strokeStyle = C.deep; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.arc(cx, cy, 6, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = '#d8342c'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, 6, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 1.5;
+  for (let k = 0; k < 3; k++) { const s = a + k * 2.094; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(s) * 6, cy + Math.sin(s) * 6); ctx.stroke(); }
+  R(ctx, C.deep, cx - 1, cy - 1, 3, 3);
+  R(ctx, C.deep, x + 17, g - 26, 2, 26); R(ctx, C.deep, x + 15, g - 31, 6, 6);            // status lamp
+  R(ctx, shut ? '#3ddc84' : ((tick >> 4) % 2 ? '#ff4b3a' : '#7a1a14'), x + 16, g - 30, 4, 4);
+  if (shut) circle(x + 18, g - 28, 6, 'rgba(61,220,132,0.25)');
+  if (valveT > 0 && valveT < 150 && (valveT > 110 ? (valveT >> 2) % 2 : 1)) {
+    const ty = g - 50 - Math.min(valveT, 40) * 0.3;
+    drawWord('CHECKPOINT', cx - 29 + 1, ty + 1, 1, C.deep); drawWord('CHECKPOINT', cx - 29, ty, 1, '#3ddc84');
+  }
+}
+// the lift's shaft and the crane's girder sit behind the tiles; the moving car and beam go in front
+function drawMoverFrames() {
+  for (const m of movers) {
+    if (m.kind === 'lift') {
+      if (m.x < camX - 60 || m.x > camX + W + 20) continue;
+      const top = S.roof ? (S.roof + 1) * TS : 16;
+      R(ctx, C.dgrey, m.x - 4, top, 2, GY - top); R(ctx, C.dgrey, m.x + m.w + 2, top, 2, GY - top);
+      R(ctx, C.deep, m.x - 6, top, m.w + 12, 5); R(ctx, '#ffc72c', m.x - 5, top + 1, m.w + 10, 1);
+      R(ctx, C.deep, m.x + m.w / 2 - 6, top + 6, 12, 6);
+      R(ctx, m.dir < 0 && !m.wait ? '#3ddc84' : C.mid, m.x + m.w / 2 - 5, top + 7, 4, 4);   // up / down lamps
+      R(ctx, m.dir > 0 && !m.wait ? '#ffc72c' : C.mid, m.x + m.w / 2 + 1, top + 7, 4, 4);
+    } else {
+      const gx0 = m.x0 - 24, gx1 = m.x1 + m.w + 24;
+      if (gx1 < camX - 20 || gx0 > camX + W + 20) continue;
+      for (const lx of [gx0, gx1 - 5]) { R(ctx, C.deep, lx, 30, 5, GY - 30); R(ctx, C.navy, lx + 1, 30, 3, GY - 30); }
+      R(ctx, C.deep, gx0, 28, gx1 - gx0, 10); R(ctx, '#ffc72c', gx0 + 1, 29, gx1 - gx0 - 2, 2); R(ctx, C.navy, gx0 + 1, 31, gx1 - gx0 - 2, 6);
+      for (let x = gx0 + 4; x < gx1 - 6; x += 10) R(ctx, C.deep, x, 31, 2, 6);
+    }
+  }
+}
+function drawMovers() {
+  for (const m of movers) {
+    if (m.x < camX - 60 || m.x > camX + W + 20) continue;
+    if (m.kind === 'lift') {
+      const top = S.roof ? (S.roof + 1) * TS : 16;
+      R(ctx, C.deep, m.x + 5, top + 5, 1, m.y - top - 5); R(ctx, C.deep, m.x + m.w - 6, top + 5, 1, m.y - top - 5);   // cables
+      R(ctx, C.deep, m.x, m.y, m.w, 7); R(ctx, C.lgrey, m.x + 1, m.y + 1, m.w - 2, 2);
+      for (let i = 0; i < m.w - 2; i++) R(ctx, ((i >> 2) % 2) ? C.navy : '#ffc72c', m.x + 1 + i, m.y + 3, 1, 3);
+    } else {
+      const cx = Math.round(m.x + m.w / 2), y = Math.round(m.y);
+      R(ctx, C.deep, cx - 7, 36, 14, 7); R(ctx, C.grey, cx - 6, 37, 12, 4);                    // trolley on the girder
+      R(ctx, C.lgrey, cx, 43, 1, y - 62);                                                    // cable
+      R(ctx, C.deep, cx - 5, y - 19, 11, 8); R(ctx, '#ffc72c', cx - 4, y - 18, 9, 6);           // hook block
+      R(ctx, C.deep, cx - 1, y - 11, 3, 3); R(ctx, C.deep, cx + 1, y - 9, 3, 2);
+      ctx.strokeStyle = C.dgrey; ctx.lineWidth = 1; ctx.beginPath();
+      ctx.moveTo(cx, y - 9); ctx.lineTo(Math.round(m.x) + 3, y); ctx.moveTo(cx + 1, y - 9); ctx.lineTo(Math.round(m.x) + m.w - 3, y); ctx.stroke();
+      R(ctx, C.deep, Math.round(m.x), y, m.w, 6); R(ctx, C.grey, Math.round(m.x) + 1, y + 1, m.w - 2, 4); R(ctx, C.lgrey, Math.round(m.x) + 1, y + 1, m.w - 2, 1);
+      R(ctx, '#ffc72c', Math.round(m.x) + 1, y + 1, 3, 4); R(ctx, '#ffc72c', Math.round(m.x) + m.w - 4, y + 1, 3, 4);
+    }
+  }
+}
+// "GOLD HAT" and this stage's three hats after picking one up
+function drawHatBanner() {
+  if (hatBanner <= 0 || (hatBanner < 30 && (hatBanner >> 2) % 2)) return;
+  const cx = Math.round(W / 2), y = boss && !boss.done ? 62 : 34;
+  R(ctx, 'rgba(9,39,69,.82)', cx - 40, y, 80, 24); R(ctx, '#ffc72c', cx - 40, y, 80, 1);
+  drawWord('GOLD HAT', cx - 23, y + 3, 1, '#ffc72c');
+  for (let k = 0; k < 3; k++) { ctx.globalAlpha = (hatMask[STAGE] >> k) & 1 ? 1 : 0.3; ctx.drawImage(HAT, cx - 25 + k * 17, y + 13); }
+  ctx.globalAlpha = 1;
+}
+function draw() {
+  if (under) { drawUnder(); return; }
+  drawBackground();
+  ctx.save(); ctx.translate(-Math.round(camX) + (shake > 0 ? ((tick * 7) % 5) - 2 : 0), shake > 0 ? ((tick * 3) % 3) - 1 : 0);
+  for (const d of DECO.near) if (d.tx * TS > camX - 60 && d.tx * TS < camX + W + 20) drawNear(d);
+  if (S.truck != null) drawTanker(S.truck * TS, GY);
+  if (S.admin) { drawAdminEntrance(); for (const d of DECO.office) if (d.tx * TS > camX - 60 && d.tx * TS < camX + W + 20) drawOfficeProp(d); }
+  drawWorker();
+  drawValve();
+  drawMoverFrames();
+  for (const e of ents) if (e.rise > 0) drawEnt(e);
+  drawStationAndFinish();
+  if (S.finale && S.office && camX + W > S.office * TS - 40) drawOffice();
+  drawTiles();
+  drawMovers();
+  drawVents();
+  for (const e of ents) if (e.active && !(e.rise > 0)) drawEnt(e);
+  drawBoss();
+  for (const p of parts) {
+    if (p.dust) circle(p.x, p.y, p.r * (0.6 + p.t / 60), `rgba(120,112,106,${(0.75 * (1 - p.t / 50)).toFixed(3)})`);
+    else if (p.sparkle) { const c = (p.t >> 2) % 2 ? '#ffffff' : '#ffc72c'; R(ctx, c, Math.round(p.x) - 1, Math.round(p.y), 3, 1); R(ctx, c, Math.round(p.x), Math.round(p.y) - 1, 1, 3); }
+    else if (p.oil) R(ctx, '#16181b', Math.round(p.x), Math.round(p.y), 2, 3);
+    else if (p.confetti !== undefined) R(ctx, (S.finale ? [C.sky, AWU.amber, AWU.navy] : [C.sky, C.white, C.navy])[p.confetti], Math.round(p.x), Math.round(p.y), 3, 2);
+    else { R(ctx, C.deep, Math.round(p.x) - 1, Math.round(p.y) - 1, 7, 7); R(ctx, C.grey, Math.round(p.x), Math.round(p.y), 5, 5); }
+  }
+  for (const p of pops) {
+    if (p.kind === 'coin') ctx.drawImage(SPARK_BLACK, Math.round(p.x), Math.round(p.y));
+    else drawNum(p.text, Math.round(p.x), Math.round(p.y));
+  }
+  drawPlayer();
+  drawDanny();
+  ctx.restore();
+  // soft white wash that peaks halfway through the change of scene
+  const k = awuK();
+  if (k > 0 && k < 1) { ctx.fillStyle = `rgba(255,255,255,${(0.5 * Math.sin(Math.PI * k)).toFixed(3)})`; ctx.fillRect(0, 0, W, H); }
+  drawBossBar();
+  drawHatBanner();
+  drawWarpFade();
+}
+
+// ---------- HUD + screens ----------
+const hud = { s: '', c: '', t: '', l: '' };
+function updateHUD() {
+  if (score === undefined) return;
+  const s = String(score).padStart(6, '0'), c = 'x' + String(coins).padStart(2, '0'), t = String(Math.max(0, time)), l = String(lives);
+  if (s !== hud.s) hScore.textContent = hud.s = s;
+  if (c !== hud.c) hCoins.textContent = hud.c = c;
+  if (t !== hud.t) hTime.textContent = hud.t = t;
+  if (l !== hud.l) hLives.textContent = hud.l = l;
+}
+function showOverlay(html, cls = '') { overlay.innerHTML = html; overlay.className = 'screen show ' + cls; controls.classList.remove('on'); }
+function hideOverlay() { overlay.className = 'screen'; }
+function showTitle() {
+  state = 'title'; paused = false; stopMusic();
+  bMenu.hidden = true; document.body.classList.remove('ingame', 'ctlprev');
+  if (diff === 'extreme' && !extremeOpen()) diff = 'normal';
+  loadStage(0); prepWorld(); player = makePlayer(3); camX = 0;
+  const pick = (attr, val, cur, label, open = true, lockNote = '') =>
+    `<button type="button" data-${attr}="${val}" class="${val === cur ? 'on' : ''}" aria-pressed="${val === cur}" ${open ? '' : `disabled title="${lockNote}"`}>${open ? '' : '🔒 '}${label}</button>`;
+  showOverlay(`<h1>EBA DASH</h1>
+    <p class="sub">Get the operator through Area A, the admin building, Area B and the tank farm</p>
+    <div class="diff"><span>DIFFICULTY</span>${Object.keys(DIFFS).map(k => pick('diff', k, diff, DIFFS[k].name.toUpperCase(), k !== 'extreme' || extremeOpen(), 'Clear every stage on Hard to unlock')).join('')}<button type="button" class="recbtn" data-records>🏆 RECORDS</button></div>
+    <div class="diff"><span>PLAYER</span>${pick('hero', 'op', hero, 'OPERATOR')}${pick('hero', 'danny', hero, 'DANNY', dannyOpen(), 'Finish 1-4 on Hard to unlock')}<button type="button" class="recbtn" data-ctl>⚙ CONTROLS</button></div>
+    <div class="stages">${STAGES.map((s, i) => `<button type="button" data-stage="${i}" ${i > unlocked ? 'disabled' : ''}>1-${i + 1}<small>${i > unlocked ? 'Locked' : s.name}</small>${i > unlocked ? '' : `<small class="hats" aria-label="${hatCount(hatMask[i])} of 3 gold hats">${hatTicks(i)}</small>`}</button>`).join('')}</div>
+    <p class="tap">TAP TO START 1-1</p>
+    <p class="hint">◀ ▶ move · hold RUN to sprint · JUMP (hold for higher) · stomp smog · dodge steam vents and rolling drums · find 3 gold hard hats in every stage<br>Keyboard: arrows / A D, Z or Space to jump, X or Shift to run, Down or S for down, P to pause</p>`);
+  overlay.querySelectorAll('[data-stage]').forEach(b => b.addEventListener('pointerup', e => {
+    e.stopPropagation(); if (b.disabled) return; audioOn(); goFullscreen(); newGame(+b.dataset.stage);
+  }));
+  overlay.querySelectorAll('[data-diff]').forEach(b => b.addEventListener('pointerup', e => {
+    e.stopPropagation(); if (b.disabled) return; diff = b.dataset.diff; audioOn(); sfx('tick');
+    overlay.querySelectorAll('[data-diff]').forEach(o => { o.classList.toggle('on', o === b); o.setAttribute('aria-pressed', o === b); });
+  }));
+  overlay.querySelectorAll('[data-hero]').forEach(b => b.addEventListener('pointerup', e => {
+    e.stopPropagation(); if (b.disabled) return; hero = b.dataset.hero; saveJSON('ebadash.char', hero); audioOn(); sfx('tick');
+    overlay.querySelectorAll('[data-hero]').forEach(o => { o.classList.toggle('on', o === b); o.setAttribute('aria-pressed', o === b); });
+  }));
+  overlay.querySelectorAll('.diff button:disabled').forEach(b => b.parentNode.addEventListener('pointerup', e => e.stopPropagation()));
+  overlay.querySelector('[data-records]').addEventListener('pointerup', e => { e.stopPropagation(); audioOn(); sfx('tick'); showRecords(); });
+  overlay.querySelector('[data-ctl]').addEventListener('pointerup', e => { e.stopPropagation(); audioOn(); sfx('tick'); showControls(); });
+}
+// touch control settings: size, which side the D-pad sits, and the order of RUN and JUMP. Shown live while open.
+function showControls() {
+  const fromPause = paused;
+  if (!fromPause) state = 'controls';
+  const row = (label, key, opts) => `<div class="diff"><span>${label}</span>${opts.map(([v, t]) =>
+    `<button type="button" data-k="${key}" data-v="${v}" class="${ctl[key] === v ? 'on' : ''}" aria-pressed="${ctl[key] === v}">${t}</button>`).join('')}</div>`;
+  showOverlay(`<h2>CONTROLS</h2>
+    ${row('SIZE', 'size', [['s', 'SMALL'], ['m', 'MEDIUM'], ['l', 'LARGE']])}
+    ${row('D-PAD', 'pad', [['left', 'LEFT'], ['right', 'RIGHT']])}
+    ${row('BUTTONS', 'order', [['run-jump', 'RUN · JUMP'], ['jump-run', 'JUMP · RUN']])}
+    <div class="diff"><button type="button" class="on" data-back>BACK</button></div>
+    <p class="hint">The touch buttons show on screen while you change them.</p>`, 'ctl');
+  document.body.classList.add('ctlprev');
+  overlay.querySelectorAll('[data-k]').forEach(b => b.addEventListener('pointerup', e => {
+    e.stopPropagation(); ctl[b.dataset.k] = b.dataset.v; saveJSON('ebadash.controls', ctl); applyControls(); sfx('tick');
+    overlay.querySelectorAll(`[data-k="${b.dataset.k}"]`).forEach(o => { o.classList.toggle('on', o === b); o.setAttribute('aria-pressed', o === b); });
+  }));
+  overlay.querySelectorAll('.diff').forEach(d => d.addEventListener('pointerup', e => e.stopPropagation()));
+  overlay.querySelector('[data-back]').addEventListener('pointerup', e => {
+    e.stopPropagation(); document.body.classList.remove('ctlprev'); sfx('tick');
+    if (fromPause) showPauseMenu(); else showTitle();
+  });
+}
+// a line like "Stage time 0:42.3 · NEW RECORD!" for the clear screens
+const badge = r => r && r.wr ? ' &middot; <b class="rec-new">NEW RECORD!</b>' : r && r.pb ? ' &middot; <b class="rec-pb">Personal best</b>' : '';
+// clearing a stage on Hard or Extreme counts toward the unlocks; returns any "unlocked" lines to show
+function noteHardClear() {
+  if (diff !== 'hard' && diff !== 'extreme') return '';
+  const hadX = extremeOpen(), hadD = dannyOpen();
+  hardMask |= 1 << STAGE; saveJSON('ebadash.hard', hardMask);
+  let s = '';
+  if (!hadD && dannyOpen()) s += '<p class="sub"><b class="rec-new">DANNY UNLOCKED!</b> Pick him as your player on the title screen.</p>';
+  if (!hadX && extremeOpen()) s += '<p class="sub"><b class="rec-new">EXTREME UNLOCKED!</b> Four times the enemies on every stage.</p>';
+  return s;
+}
+function showClear(unlocks = '') {
+  const sc = recordScore(score), st = lastRes && lastRes.stage, fu = lastRes && lastRes.full;
+  const stLine = st ? `<p class="sub">Stage time ${fmtTime(st.frames)}${badge(st)}</p>` : '';
+  const hatLine = `<p class="sub">Gold hats <b style="color:#ffc72c">${hatTicks(STAGE)}</b></p>`;
+  if (STAGE < STAGES.length - 1)
+    showOverlay(`<h2>STAGE 1-${STAGE + 1} CLEAR!</h2><p class="sub">Score ${String(score).padStart(6, '0')} &middot; Lives ${lives}</p>${stLine}${hatLine}${unlocks}<p class="tap">TAP FOR STAGE 1-${STAGE + 2}</p>`);
+  else
+    showOverlay(`<h2>ALL STAGES CLEAR!</h2><p class="sub">You made it through the night shift at the tank farm.</p>
+      <p class="sub">Final score ${String(score).padStart(6, '0')}${badge(sc)}</p>${stLine}
+      ${fu ? `<p class="sub">Full game ${fmtTime(fu.frames)}${badge(fu)}</p>` : ''}${unlocks}<p class="tap">TAP TO RETURN TO THE TITLE</p>`);
+}
+function showOver() {
+  const sc = recordScore(score);
+  showOverlay(`<h2>GAME OVER</h2><p class="sub">Score ${String(score).padStart(6, '0')}${badge(sc)} &middot; reached stage 1-${STAGE + 1}</p><p class="tap">TAP TO CONTINUE</p>`);
+}
+
+// ---------- records: highest score and quickest times (shared leaderboard when the page allows it) ----------
+const fmtTime = f => { const s = f / 60, m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(1).padStart(4, '0'); };
+const NSTAGE = STAGES.length;
+const blankRec = () => ({ name: '', score: 0, scoreDiff: '', full: null, fullDiff: '', stages: Array(NSTAGE).fill(null), stageDiff: Array(NSTAGE).fill(''), hats: 0 });
+// shared data is other people's input: keep only well-formed numbers and short plain names
+const posNum = v => (typeof v === 'number' && isFinite(v) && v > 0) ? Math.round(v) : null;
+const cleanDiff = v => (typeof v === 'string' && DIFFS[v]) ? v : '';
+function cleanRec(d) {
+  const r = blankRec(); if (!d || typeof d !== 'object') return r;
+  r.name = typeof d.name === 'string' ? d.name.slice(0, 12) : '';
+  r.score = posNum(d.score) || 0; r.scoreDiff = cleanDiff(d.scoreDiff);
+  r.full = posNum(d.full); r.fullDiff = cleanDiff(d.fullDiff);
+  for (let i = 0; i < NSTAGE; i++) { r.stages[i] = posNum(d.stages && d.stages[i]); r.stageDiff[i] = cleanDiff(d.stageDiff && d.stageDiff[i]); }
+  r.hats = Math.min(NSTAGE * 3, posNum(d.hats) || 0);
+  return r;
+}
+let myRec = blankRec(), playerName = '';
+try { myRec = cleanRec(JSON.parse(localStorage.getItem('ebadash.records') || 'null')); playerName = (localStorage.getItem('ebadash.name') || '').slice(0, 12); } catch (e) {}
+myRec.hats = Math.max(myRec.hats, hatTotal());
+const saveLocal = () => { try { localStorage.setItem('ebadash.records', JSON.stringify(myRec)); localStorage.setItem('ebadash.name', playerName); } catch (e) {} };
+// board.mode: 'local' (no shared store here), 'loading', 'shared'; canPost: this viewer may save to it
+const board = { mode: 'local', canPost: false, uid: null, docs: [], note: '' };
+let recDb = null, recWrite = Promise.resolve();
+
+// merge two records, keeping the best of each
+function bestOf(a, b) {
+  const r = cleanRec(a);
+  if (b.score > r.score) { r.score = b.score; r.scoreDiff = b.scoreDiff; }
+  if (b.full && (!r.full || b.full < r.full)) { r.full = b.full; r.fullDiff = b.fullDiff; }
+  for (let i = 0; i < NSTAGE; i++) if (b.stages[i] && (!r.stages[i] || b.stages[i] < r.stages[i])) { r.stages[i] = b.stages[i]; r.stageDiff[i] = b.stageDiff[i]; }
+  r.hats = Math.max(r.hats, b.hats || 0);
+  return r;
+}
+// everyone on the board, with this viewer's newest bests folded in
+function boardEntries() {
+  const mine = { id: board.uid || 'me', ...myRec, name: playerName || 'You' };
+  if (board.mode !== 'shared') return [mine];
+  const list = board.docs.filter(d => d.id !== board.uid);
+  if (board.canPost) list.push(mine);
+  return list;
+}
+const othersBest = (pick) => { let b = null; for (const d of board.docs) if (d.id !== board.uid) { const v = pick(d); if (v && (b === null || v < b)) b = v; } return b; };
+const othersTopScore = () => board.docs.reduce((m, d) => d.id !== board.uid ? Math.max(m, d.score) : m, 0);
+// push this viewer's record to the shared board, one write at a time
+function pushRecord() {
+  saveLocal();
+  if (board.mode !== 'shared' || !board.canPost || !recDb) return;
+  const body = { ...myRec, name: playerName || 'Operator', at: Date.now() };
+  recWrite = recWrite.then(() => recDb.doc('records/' + board.uid).set(body)).catch(e => {
+    if (e && e.code === 'invalid_argument') { board.canPost = false; board.note = 'This view can read the leaderboard but not save to it, so your records are kept on this device.'; }
+    else if (e && e.code === 'quota_exceeded') board.note = 'The leaderboard is full, so your records are kept on this device.';
+    refreshRecords();
+  });
+}
+// each returns {frames|score, pb: beat your own best, wr: beat everyone on the shared board (only when you can post to it)}
+const onBoard = () => board.mode === 'shared' && board.canPost;
+function recordStage(i, frames) {
+  const pb = !myRec.stages[i] || frames < myRec.stages[i], ob = othersBest(d => d.stages[i]);
+  if (pb) { myRec.stages[i] = frames; myRec.stageDiff[i] = diff; pushRecord(); }
+  return { frames, pb, wr: onBoard() && pb && (ob === null || frames < ob) };
+}
+function recordFull(frames) {
+  const pb = !myRec.full || frames < myRec.full, ob = othersBest(d => d.full);
+  if (pb) { myRec.full = frames; myRec.fullDiff = diff; pushRecord(); }
+  return { frames, pb, wr: onBoard() && pb && (ob === null || frames < ob) };
+}
+function recordScore(s) {
+  const pb = s > myRec.score;
+  if (pb) { myRec.score = s; myRec.scoreDiff = diff; pushRecord(); }
+  return { score: s, pb, wr: onBoard() && pb && s > othersTopScore() };
+}
+
+// connect to the shared store when this page is opened on claude.ai with the leaderboard turned on
+(async () => {
+  if (!window.claude || typeof window.claude.use !== 'function') return;
+  board.mode = 'loading'; refreshRecords();
+  const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+  if (!db) { board.mode = 'local'; refreshRecords(); return; }
+  recDb = db;
+  board.uid = user ? await user.id() : null;
+  const canWrite = user ? await user.can('data.write') : null;
+  board.canPost = !!board.uid && canWrite !== false;
+  if (!board.canPost) board.note = 'You can see the leaderboard, but only the owner and editors can save to it. Your records are kept on this device.';
+  const timer = setTimeout(() => { if (board.mode === 'loading') { board.note = "The leaderboard can't be reached yet."; refreshRecords(); } }, 10000);
+  db.collection('records').onSnapshot(snap => {
+    if (!snap.metadata.fromCache) clearTimeout(timer);
+    board.docs = snap.docs.map(d => ({ id: d.id, ...cleanRec(d.data()) }));
+    board.mode = 'shared';
+    const mine = board.docs.find(d => d.id === board.uid);
+    if (mine) {
+      if (!playerName && mine.name) playerName = mine.name;
+      const recKey = r => JSON.stringify([r.score, r.full, r.stages, r.hats]);
+      myRec = bestOf(myRec, mine); saveLocal();
+      if (board.canPost && recKey(myRec) !== recKey(mine)) pushRecord();   // this device had something better
+    } else if (board.canPost && (myRec.score || myRec.full || myRec.hats || myRec.stages.some(Boolean)) && !snap.metadata.fromCache) pushRecord();   // bring device bests onto the board once
+    refreshRecords();
+  }, err => {
+    clearTimeout(timer); board.mode = 'local';
+    board.note = 'The leaderboard is unavailable right now, so records are kept on this device.';
+    refreshRecords();
+  });
+})();
+
+// Records screen: highest scores on the left, quickest times on the right
+function showRecords() {
+  state = 'records';
+  showOverlay(`<h2 class="rec-h">RECORDS</h2><div id="recTables" class="rec-cols"></div>
+    <div class="rec-foot"><label>Your name <input id="recName" maxlength="12" autocomplete="off" spellcheck="false"></label>
+    <button type="button" id="recBack">BACK</button></div><p class="hint" id="recNote"></p>`);
+  const inp = overlay.querySelector('#recName'); inp.value = playerName;
+  for (const el of [inp, overlay.querySelector('#recBack'), overlay.querySelector('.rec-foot')]) el.addEventListener('pointerup', e => e.stopPropagation());
+  inp.addEventListener('change', () => {
+    const v = inp.value.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12);
+    if (v === playerName) return;
+    playerName = v; saveLocal();
+    if (board.mode === 'shared' && board.canPost && board.docs.some(d => d.id === board.uid)) pushRecord();
+    refreshRecords();
+  });
+  overlay.querySelector('#recBack').addEventListener('pointerup', () => { inp.dispatchEvent(new Event('change')); showTitle(); });
+  refreshRecords();
+}
+function refreshRecords() {
+  if (state !== 'records') return;
+  const box = overlay.querySelector('#recTables'); if (!box) return;
+  box.textContent = '';
+  const list = boardEntries();
+  const table = (title, rows, empty) => {
+    const col = document.createElement('div'); col.className = 'rec-col';
+    const h = document.createElement('h3'); h.textContent = title; col.append(h);
+    if (!rows.length) { const p = document.createElement('p'); p.className = 'rec-empty'; p.textContent = empty; col.append(p); }
+    for (const r of rows) {
+      const row = document.createElement('div'); row.className = 'rec-row' + (r.sub ? ' rec-sub' : '') + (r.me ? ' rec-me' : '');
+      for (const [cls, txt] of [['rk', r.rank], ['nm', r.name], ['vl', r.value], ['df', r.diff]]) { const s = document.createElement('span'); s.className = cls; s.textContent = txt || ''; row.append(s); }
+      col.append(row);
+    }
+    return col;
+  };
+  const isMe = e => e.id === (board.uid || 'me');
+  const dl = k => k === 'extreme' ? 'X' : k ? DIFFS[k].name[0] : '';
+  const scores = list.filter(e => e.score > 0).sort((a, b) => b.score - a.score).slice(0, 5)
+    .map((e, i) => ({ rank: i + 1, name: e.name || 'Operator', value: String(e.score).padStart(6, '0'), diff: dl(e.scoreDiff), me: isMe(e) }));
+  if (!scores.length) scores.push({ rank: '', name: 'No scores yet', value: '' });
+  scores.push({ rank: '', name: 'Gold hard hats', value: '', sub: true });
+  const hatters = list.filter(e => e.hats > 0).sort((a, b) => b.hats - a.hats).slice(0, 3);
+  if (!hatters.length) scores.push({ rank: '', name: 'None found yet', value: '' });
+  hatters.forEach((e, i) => scores.push({ rank: i + 1, name: e.name || 'Operator', value: e.hats + '/' + NSTAGE * 3, me: isMe(e) }));
+  const times = [{ rank: '', name: 'Full game', value: '', sub: true }];
+  const fulls = list.filter(e => e.full).sort((a, b) => a.full - b.full).slice(0, 3);
+  if (!fulls.length) times.push({ rank: '', name: 'No full run yet', value: '' });
+  fulls.forEach((e, i) => times.push({ rank: i + 1, name: e.name || 'Operator', value: fmtTime(e.full), diff: dl(e.fullDiff), me: isMe(e) }));
+  times.push({ rank: '', name: 'Each stage', value: '', sub: true });
+  for (let s = 0; s < NSTAGE; s++) {
+    const best = list.filter(e => e.stages[s]).sort((a, b) => a.stages[s] - b.stages[s])[0];
+    times.push({ rank: '1-' + (s + 1), name: best ? (best.name || 'Operator') : '-', value: best ? fmtTime(best.stages[s]) : '', diff: best ? dl(best.stageDiff[s]) : '', me: best && isMe(best) });
+  }
+  box.append(table('HIGHEST SCORE', scores, ''), table('QUICKEST TIMES', times, ''));
+  const note = overlay.querySelector('#recNote');
+  note.textContent = board.note || (board.mode === 'shared' ? 'Shared leaderboard for everyone who plays this link. E N H X = difficulty.'
+    : board.mode === 'loading' ? 'Loading the leaderboard...' : 'Records are kept on this device. E N H X = difficulty.');
+}
+function setPaused(v) {
+  if (!['play', 'finish', 'dying', 'warp'].includes(state)) return;
+  paused = v;
+  if (paused) { stopMusic(); showPauseMenu(); }
+  else {
+    hideOverlay(); controls.classList.add('on'); document.body.classList.remove('ctlprev');
+    if (state === 'play' || state === 'warp') playMusic(stageSong());
+  }
+}
+// pause menu: resume, restart this stage, sound, touch controls, main menu
+function showPauseMenu() {
+  const canRestart = state !== 'finish';
+  showOverlay(`<h2>PAUSED</h2><div class="menu">
+    <button type="button" class="on" data-act="resume">RESUME</button>
+    ${canRestart ? '<button type="button" data-act="restart">RESTART STAGE</button>' : ''}
+    <button type="button" data-act="sound">SOUND: ${muted ? 'OFF' : 'ON'}</button>
+    <button type="button" data-act="controls">CONTROLS</button>
+    <button type="button" data-act="menu">MAIN MENU</button></div>`);
+  overlay.querySelectorAll('[data-act]').forEach(b => b.addEventListener('pointerup', e => {
+    e.stopPropagation(); audioOn();
+    const act = b.dataset.act;
+    if (act === 'resume') setPaused(false);
+    else if (act === 'restart') { paused = false; checkpoint = false; stageFrames = 0; lastRes = null; loadStage(STAGE); startLevel(); }
+    else if (act === 'sound') { setMuted(!muted); b.textContent = 'SOUND: ' + (muted ? 'OFF' : 'ON'); sfx('tick'); }
+    else if (act === 'controls') { sfx('tick'); showControls(); }
+    else if (act === 'menu') askMenu();
+  }));
+}
+function setMuted(v) { muted = v; bMute.textContent = muted ? '×' : '♪'; audioOn(); }
+function goFullscreen() {
+  const el = document.documentElement;
+  try {
+    if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {})).catch(() => {});
+  } catch (e) {}
+}
+function advanceScreen() {
+  audioOn();
+  if (paused) { setPaused(false); return; }
+  if (state === 'intro') beginPlay();
+  else if (state === 'title') { goFullscreen(); newGame(0); }
+  else if (state === 'over' || state === 'controls') showTitle();
+  else if (state === 'clear') {
+    if (STAGE < STAGES.length - 1) { checkpoint = false; stageFrames = 0; lastRes = null; loadStage(STAGE + 1); startLevel(); }
+    else showTitle();
+  }
+}
+overlay.addEventListener('pointerup', advanceScreen);
+function onAnyKey(e) {
+  if ((state === 'records' || state === 'controls') && e.code === 'Escape') { showTitle(); return; }
+  if (e.code === 'KeyP' || e.code === 'Escape') { setPaused(!paused); return; }
+  if (overlay.classList.contains('show') && (e.code === 'Enter' || e.code === 'Space')) advanceScreen();
+}
+bPause.addEventListener('pointerup', e => { e.stopPropagation(); setPaused(!paused); });
+// top-right MENU: during play it pauses and asks first, so a stray tap doesn't throw the run away
+function askMenu() {
+  if (state === 'title' || state === 'records' || state === 'controls') return;
+  if (!['play', 'finish', 'dying', 'warp'].includes(state)) { showTitle(); return; }
+  paused = true; stopMusic();
+  showOverlay(`<h2>MAIN MENU?</h2><p class="sub">You'll lose your progress on this stage</p>
+    <div class="diff quit"><button type="button" class="on" data-stay>KEEP PLAYING</button><button type="button" data-quit>MAIN MENU</button></div>`);
+  overlay.querySelector('[data-quit]').addEventListener('pointerup', e => { e.stopPropagation(); showTitle(); });
+  overlay.querySelector('[data-stay]').addEventListener('pointerup', e => { e.stopPropagation(); setPaused(false); });
+}
+// top-right MENU opens the pause menu (Main Menu is in there, with a confirm)
+bMenu.addEventListener('pointerup', e => {
+  e.stopPropagation();
+  if (['play', 'finish', 'dying', 'warp'].includes(state)) { if (!paused) setPaused(true); else showPauseMenu(); }
+  else if (state === 'intro' || state === 'clear' || state === 'over') showTitle();
+});
+bMute.addEventListener('pointerup', e => { e.stopPropagation(); setMuted(!muted); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && !paused) setPaused(true); });
+
+// ---------- main loop (fixed 60 Hz step) ----------
+let last = performance.now(), acc = 0;
+function frame(now) {
+  acc += Math.min(100, now - last); last = now;
+  const portrait = innerHeight > innerWidth;
+  while (acc >= 1000 / 60) {
+    acc -= 1000 / 60;
+    if (state === 'title' || state === 'records' || state === 'controls') { tick++; camX = (tick * 0.4) % (MW * TS - W); }
+    else if (state === 'intro') { tick++; if (!portrait && ++introT > 120) beginPlay(); }
+    else if (state === 'clear' || state === 'over') tick++;
+    else if (!paused && !portrait) step();
+  }
+  if (state === 'title' || state === 'records' || state === 'controls') vents.forEach(v => { v.ph = (tick + v.off) % 180; v.on = v.ph < DF().ventOn; });
+  draw(); updateHUD(); updateBubble(); musicTick(); requestAnimationFrame(frame);
+}
+applyControls();
+showTitle();
+requestAnimationFrame(frame);
+
+if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
